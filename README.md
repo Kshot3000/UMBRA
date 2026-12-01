@@ -18,6 +18,8 @@ mathematics.
 | Claim | Status |
 |---|---|
 | RLWE encrypt/decrypt, homomorphic add & scalar mul | ✅ Implemented, tested (`umbra-core`) |
+| LWE single-bit encrypt/decrypt, add & scalar mul, RLWE→LWE sample extraction | ✅ Implemented, tested (`umbra-core::lwe`; workspace suite 26 passed) |
+| LWE key switching | ❌ Not implemented — extraction only; switching key is the next LWE step (see roadmap) |
 | Forward/inverse NTT, negacyclic ring multiplication | ✅ Implemented, tested against naive O(N²) reference |
 | CUDA / GPU acceleration | ❌ **None yet.** `umbra-cuda` is a trait stub that delegates to CPU. No speedup is claimed. |
 | Bootstrapping (PBS), ciphertext×ciphertext multiplication | ❌ Not implemented — Phase 2+ |
@@ -40,7 +42,7 @@ toolchain.
 
 ```
 crates/
-  umbra-core/      Phase 1 math: modarith, NTT, RLWE, samplers, traits
+  umbra-core/      Phase 1 math: modarith, NTT, RLWE, LWE, samplers, traits
   umbra-cuda/      Backend seam for Phase 2 CUDA (stub — delegates to CPU)
   umbra-node/      Worker demo binary (local demo, not yet a daemon)
   umbra-midnight/  Commit / Compute / Settle bridge types (hash-only,

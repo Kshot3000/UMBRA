@@ -22,6 +22,13 @@ From scratch, std-only Rust, no external FHE libraries:
 - [x] RLWE keygen (ternary secret), encrypt / decrypt (binary messages,
       delta = q/2), noise estimation, homomorphic addition and scalar
       multiplication — `rlwe.rs`
+- [x] LWE layer (the blueprint's TFHE half): single-bit encrypt / decrypt
+      at n = 512 over the same field, homomorphic addition and scalar
+      multiplication, noise estimation, and RLWE → LWE **sample
+      extraction** (the constant coefficient of an RLWE ciphertext is an
+      LWE sample under the ring secret's coefficients — proven in tests
+      against the RLWE decryption) — `lwe.rs`. Workspace suite after
+      this slice: 26 passed, 0 failed.
 - [x] Crypto-agility traits sketched and actually used: `LatticeParams`,
       `NttBackend`, `CiphertextPacker` — `params.rs`
 - [x] Workspace scaffold: `umbra-core`, `umbra-cuda` (stub),
@@ -30,7 +37,12 @@ From scratch, std-only Rust, no external FHE libraries:
 
 Explicitly **not** in Phase 1: bootstrapping / PBS, ciphertext×ciphertext
 multiplication, RGSW, threshold keys, any GPU code, any Compact contract,
-any security claim.
+any security claim. **LWE key switching** is also not in yet: sample
+extraction (above) moves an RLWE ciphertext down to an LWE sample under
+the *same* secret read as a vector; switching that sample to a different
+(usually smaller) secret needs a gadget-decomposed switching key and a
+new noise budget, and is the next LWE step — it belongs with the Phase 2
+bootstrapping work, where the switched sample is what PBS consumes.
 
 ## Phase 2 — CUDA Kernel Optimisation & Benchmarking ⏳ (Hermes' lane)
 

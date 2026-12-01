@@ -17,7 +17,10 @@
 //!
 //! Fixed seed: the demo is reproducible on purpose.
 
-use umbra_core::{ct_add, decrypt, encrypt, keygen, noise_estimate, CpuNtt, RlweParams, Rng};
+use umbra_core::{
+    ct_add, decrypt, encrypt, extract_lwe_sample, keygen, lwe_add, lwe_decrypt, lwe_encrypt,
+    lwe_keygen, noise_estimate, CpuNtt, LweParams, RlweParams, Rng,
+};
 use umbra_cuda::select_backend;
 use umbra_midnight::{ciphertext_commitment, CommitRequest, ComputeJob, Operation};
 
@@ -98,6 +101,37 @@ fn main() {
     );
     assert_eq!(got, expected, "demo verification failed");
     println!("demo OK: roundtrip verified, noise well under budget");
+
+    // LWE layer: single-bit ciphertexts (bit 4 of the bids: 0 vs 1), and
+    // RLWE -> LWE sample extraction of the sum's constant bit (bit 0 of
+    // the XOR result, which is 0 for these bids).
+    let lwe_params = LweParams::default();
+    let lwe_sk = lwe_keygen(&lwe_params, &mut rng);
+    let bit_sum = lwe_add(
+        &lwe_params,
+        &lwe_encrypt(&lwe_params, &lwe_sk, bits_a[4], &mut rng),
+        &lwe_encrypt(&lwe_params, &lwe_sk, bits_b[4], &mut rng),
+    );
+    let lwe_bit = lwe_decrypt(&lwe_params, &lwe_sk, &bit_sum);
+    let (ext_params, ext_sk, ext_ct) = extract_lwe_sample(&params, &sk, &ct_sum);
+    let ext_bit = lwe_decrypt(&ext_params, &ext_sk, &ext_ct);
+    println!(
+        "lwe: n={} bit4 {} XOR {} -> decrypted {} (expected {}) ; extracted RLWE constant bit -> {} (expected {})",
+        lwe_params.n,
+        bits_a[4],
+        bits_b[4],
+        lwe_bit,
+        bits_a[4] ^ bits_b[4],
+        ext_bit,
+        expected & 1
+    );
+    assert_eq!(
+        lwe_bit,
+        bits_a[4] ^ bits_b[4],
+        "LWE demo verification failed"
+    );
+    assert_eq!(ext_bit, expected & 1, "extraction demo verification failed");
+    println!("demo OK: LWE roundtrip + sample extraction verified");
 }
 
 fn backend_name(b: &CpuNtt) -> &'static str {
