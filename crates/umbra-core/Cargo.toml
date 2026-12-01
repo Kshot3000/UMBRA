@@ -1,0 +1,8 @@
+[package]
+name = "umbra-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UMBRA Phase 1 CPU reference: modular arithmetic, NTT, and RLWE over R_q = Z_q[X]/(X^N+1). Teaching/reference parameters only - NOT production FHE."
+
+[dependencies]

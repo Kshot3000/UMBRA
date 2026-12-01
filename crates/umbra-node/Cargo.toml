@@ -1,0 +1,11 @@
+[package]
+name = "umbra-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UMBRA worker daemon stub. Phase 1 binary runs a local encrypt -> homomorphic-add -> decrypt demo and prints noise; it is not a network daemon yet."
+
+[dependencies]
+umbra-core = { path = "../umbra-core" }
+umbra-cuda = { path = "../umbra-cuda" }
+umbra-midnight = { path = "../umbra-midnight" }

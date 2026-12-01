@@ -1,0 +1,81 @@
+# UMBRA Roadmap
+
+UMBRA — *Unified Modular Bootstrapping & Ring-Lattice Acceleration* —
+an open-source, CUDA-accelerated Fully Homomorphic Encryption (FHE)
+coprocessor for Cardano's Midnight privacy blockchain. Midnight's
+Compact contracts and ZK proofs handle private individual state,
+identity, and selective disclosure; UMBRA's goal is to extend that with
+**shared encrypted state**: computation over multi-party encrypted data
+without decrypting it.
+
+## Phase 1 — Mathematical Foundations & CPU Reference ✅ (this repo, v0.1)
+
+From scratch, std-only Rust, no external FHE libraries:
+
+- [x] Deterministic PRNG (SplitMix64 + xoshiro256++), Gaussian (Box-Muller),
+      ternary and uniform samplers — `crates/umbra-core/src/rng.rs`
+- [x] Modular arithmetic (add/sub/mul/pow/inverse, primitive roots) —
+      `modarith.rs`
+- [x] Forward/inverse NTT (Cooley–Tukey / Gentleman–Sande) with the
+      negacyclic ψ-twist for R_q = Z_q[X]/(X^N + 1), proven against the
+      naive O(N²) product in tests — `ntt.rs`, `poly.rs`
+- [x] RLWE keygen (ternary secret), encrypt / decrypt (binary messages,
+      delta = q/2), noise estimation, homomorphic addition and scalar
+      multiplication — `rlwe.rs`
+- [x] Crypto-agility traits sketched and actually used: `LatticeParams`,
+      `NttBackend`, `CiphertextPacker` — `params.rs`
+- [x] Workspace scaffold: `umbra-core`, `umbra-cuda` (stub),
+      `umbra-node` (local demo binary), `umbra-midnight` (bridge types)
+- [x] Architecture critique — `docs/ARCHITECTURE_CRITIQUE.md`
+
+Explicitly **not** in Phase 1: bootstrapping / PBS, ciphertext×ciphertext
+multiplication, RGSW, threshold keys, any GPU code, any Compact contract,
+any security claim.
+
+## Phase 2 — CUDA Kernel Optimisation & Benchmarking ⏳ (Hermes' lane)
+
+See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
+
+- Evaluation harness comparing existing CUDA FHE backends — TFHE-rs
+  (CUDA), PhantomFHE, HEonGPU — on RTX 3090 hardware: VRAM use, PBS
+  latency, NTT throughput, all against a CPU baseline from `umbra-core`
+  measured on the same machine.
+- Profile VRAM bandwidth vs SM utilisation during programmable
+  bootstrapping (the critique argues PBS / the external product, not
+  the standalone NTT, is the real bottleneck — Phase 2's first job is
+  to confirm or refute that with measurements).
+- Design and prototype a custom fused CUDA NTT kernel (radix and
+  synchronisation strategy stated up front; twist fused into the
+  edge stages), behind the existing `NttBackend` trait in `umbra-cuda`.
+
+## Phase 3 — Crypto-Agile Rust Abstraction Layer
+
+- Harden the Phase 1 traits into the real abstraction: CPU reference,
+  custom CUDA kernels, and future backends interchangeable per job.
+- Parameter sets as immutable, content-addressed, versioned objects;
+  every ciphertext and commitment carries its parameter-set id.
+- RNS support: multiple ~30-bit NTT-prime limbs, limb count treated as
+  a noise/security decision and checked with a lattice estimator
+  before any parameter set is described as secure.
+- Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
+  Phase 1 sampler interfaces.
+- Known-answer test vectors shared across every backend.
+
+## Phase 4 — Midnight Compact Bridge & Coprocessor Demo
+
+- Compact contract storing **hash-only commitments** (Compact has no
+  FHE types; ciphertexts stay off-chain), asynchronous
+  commit → compute → settle job flow (types sketched in
+  `umbra-midnight`).
+- Worker daemon (grown from the `umbra-node` stub) pulling jobs,
+  computing off-chain, posting output commitments + attestations.
+  Verifiable execution starts as attestation + spot-check /
+  optimistic re-execution — *not* a claimed ZK proof of the FHE
+  evaluation (see critique §5).
+- Demo: an encrypted-tally variant of **Silent Gavel**, the sealed-bid
+  auction already live on Midnight Preview in the Midnight Dapps work —
+  restricted to addition-only tallying first, so the demo is honest
+  about what the cryptography can actually do.
+- Open design problems parked here, not solved silently: threshold
+  key generation and smudging noise, worker payment / anti-spam
+  economics, metadata leakage through the on-chain footprint.

@@ -1,0 +1,9 @@
+[package]
+name = "umbra-cuda"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UMBRA CUDA backend seam. Phase 1: trait placeholder and backend selection ONLY - no CUDA kernels exist yet."
+
+[dependencies]
+umbra-core = { path = "../umbra-core" }
