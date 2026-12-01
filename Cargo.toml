@@ -5,6 +5,7 @@ members = [
     "crates/umbra-cuda",
     "crates/umbra-node",
     "crates/umbra-midnight",
+    "crates/umbra-eval",
 ]
 
 [workspace.package]

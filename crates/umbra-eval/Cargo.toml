@@ -1,0 +1,13 @@
+[package]
+name = "umbra-eval"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HERMES-U2 evaluation harness: CPU baseline micro-bench for umbra-core NTT primitives (the reference every GPU backend number is paired against)."
+
+[[bin]]
+name = "umbra-cpu-bench"
+path = "src/cpu_bench.rs"
+
+[dependencies]
+umbra-core = { path = "../umbra-core" }

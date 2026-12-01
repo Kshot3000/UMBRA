@@ -14,6 +14,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "umbra-eval"
+version = "0.1.0"
+dependencies = [
+ "umbra-core",
+]
+
+[[package]]
 name = "umbra-midnight"
 version = "0.1.0"
 dependencies = [
