@@ -1,36 +1,71 @@
-//! UMBRA CUDA backend — **stub layer, Phase 1**.
+//! UMBRA CUDA backend — **U3: fused negacyclic NTT kernel**.
 //!
-//! There is no CUDA code in this crate yet: no kernels, no FFI, no nvcc
-//! build step. This build machine has no GPU, and no GPU speedup is
-//! claimed anywhere in this repository.
+//! [`CudaBackend`] implements the same `NttBackend` trait as the CPU
+//! reference. Built with the `cuda` feature, `poly_mul` runs one fused
+//! kernel (twist + forward NTT + pointwise + inverse NTT + untwist, all in
+//! shared memory) whose stage conventions mirror `umbra_core::ntt`
+//! exactly, so results are bit-for-bit identical to the CPU reference.
 //!
-//! What this crate *does* provide is the seam Phase 2 will fill:
-//! * [`CudaBackend`] — a type that implements the same `NttBackend` trait
-//!   as the CPU reference but currently reports itself unavailable and
-//!   delegates to the CPU implementation, so call sites written today
-//!   keep working (and keep being honest) when real kernels land.
-//! * [`select_backend`] — the single place that decides CPU vs CUDA.
-//!   Phase 2 rule: CUDA is selected only if a device probe succeeds at
-//!   runtime, never because a flag was set.
+//! Honesty rules, unchanged from Phase 1:
+//! * CUDA is used only when a runtime device probe succeeds — never
+//!   because a flag was set. Without the `cuda` feature, without a
+//!   device, for unsupported sizes, or on any CUDA error, the call
+//!   delegates to the CPU reference and stays correct.
+//! * [`CudaBackend::name`] reports which of those is true at call time,
+//!   so a delegated run is never logged as a GPU run.
 //!
-//! Phase 2 work (Hermes' hardware lane — see docs/HERMES_BRIEF.md) is to
-//! replace the delegation in `CudaBackend::poly_mul` with a fused NTT
-//! kernel and to benchmark it against the CPU baseline measured on the
-//! same machine.
+//! Per-call behaviour (v1): inputs are copied host→device, the product is
+//! computed, and the result is copied back inside the call; nothing stays
+//! resident between calls. That cost is part of every measurement this
+//! backend produces and is stated in the U3 evidence, not hidden.
 
+#[cfg(feature = "cuda")]
+use umbra_core::modarith::{invmod, powmod};
+#[cfg(feature = "cuda")]
+use umbra_core::ntt::negacyclic_twist_root;
+#[cfg(feature = "cuda")]
+use umbra_core::RlweParams;
 use umbra_core::{CpuNtt, LatticeParams, NttBackend, Poly};
 
-/// Whether a usable CUDA device was found. Phase 1: always `false` —
-/// there is no probe code yet, and pretending otherwise would be a lie
-/// baked into the API.
+#[cfg(feature = "cuda")]
+mod ffi {
+    use std::os::raw::c_int;
+
+    extern "C" {
+        pub fn umbra_cuda_device_count() -> c_int;
+        #[allow(clippy::too_many_arguments)]
+        pub fn umbra_cuda_poly_mul(
+            a: *const u32,
+            b: *const u32,
+            out: *mut u32,
+            n: u32,
+            q: u32,
+            omega: u32,
+            omega_inv: u32,
+            psi: u32,
+            psi_inv: u32,
+            n_inv: u32,
+        ) -> c_int;
+    }
+}
+
+/// Whether a usable CUDA device was found by a real runtime probe.
+/// Without the `cuda` feature there is no probe code and this is `false`.
 pub fn cuda_available() -> bool {
-    false
+    #[cfg(feature = "cuda")]
+    {
+        // SAFETY: the FFI call takes no arguments and writes nothing.
+        unsafe { ffi::umbra_cuda_device_count() > 0 }
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        false
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
     CpuReference,
-    /// Reserved for Phase 2. Never returned by `select_backend` in Phase 1.
     Cuda,
 }
 
@@ -42,7 +77,90 @@ pub fn select_backend() -> BackendKind {
     }
 }
 
-/// Placeholder CUDA backend. Delegates everything to the CPU reference.
+/// Why a forced CUDA call did not run on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CudaError {
+    /// Built without the `cuda` feature.
+    FeatureOff,
+    /// Probe found no device.
+    NoDevice,
+    /// Size outside the kernel's supported set {1024, 2048, 4096}.
+    UnsupportedSize,
+    /// The FFI call returned a nonzero CUDA status.
+    KernelFailed(i32),
+}
+
+/// Run one negacyclic product on the device, or say exactly why not.
+/// Unlike [`CudaBackend::poly_mul`] this never falls back silently — the
+/// correctness gate and the benchmark use it so a broken kernel cannot
+/// hide behind the CPU path.
+pub fn cuda_poly_mul(params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Result<Poly, CudaError> {
+    let n = params.n();
+    if !matches!(n, 1024 | 2048 | 4096) || a.len() != n || b.len() != n {
+        return Err(CudaError::UnsupportedSize);
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (a, b);
+        Err(CudaError::FeatureOff)
+    }
+    #[cfg(feature = "cuda")]
+    {
+        if !cuda_available() {
+            return Err(CudaError::NoDevice);
+        }
+        let q = params.q();
+        let concrete = RlweParams {
+            n,
+            q,
+            primitive_root: params.primitive_root(),
+            sigma: params.sigma(),
+        };
+        let psi = negacyclic_twist_root(&concrete);
+        let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
+        let scalars = [
+            omega,
+            invmod(omega, q),
+            psi,
+            invmod(psi, q),
+            invmod(n as u64, q),
+        ];
+        let to_u32 = |p: &Poly| -> Vec<u32> {
+            p.as_slice()
+                .iter()
+                .map(|&x| {
+                    debug_assert!(x < q, "coefficient outside Z_q");
+                    x as u32
+                })
+                .collect()
+        };
+        let av = to_u32(a);
+        let bv = to_u32(b);
+        let mut out = vec![0u32; n];
+        // SAFETY: all three buffers have length n; the FFI writes exactly
+        // n u32s to `out` and reads n from each input.
+        let rc = unsafe {
+            ffi::umbra_cuda_poly_mul(
+                av.as_ptr(),
+                bv.as_ptr(),
+                out.as_mut_ptr(),
+                n as u32,
+                q as u32,
+                scalars[0] as u32,
+                scalars[1] as u32,
+                scalars[2] as u32,
+                scalars[3] as u32,
+                scalars[4] as u32,
+            )
+        };
+        if rc != 0 {
+            return Err(CudaError::KernelFailed(rc));
+        }
+        Ok(Poly::new(out.iter().map(|&x| x as u64).collect(), q))
+    }
+}
+
+/// CUDA backend with an honest CPU fallback. See the module docs.
 #[derive(Debug, Default)]
 pub struct CudaBackend {
     fallback: CpuNtt,
@@ -50,45 +168,86 @@ pub struct CudaBackend {
 
 impl NttBackend for CudaBackend {
     fn name(&self) -> &'static str {
-        // Deliberately explicit: anything logging this name can see that
-        // no GPU was involved.
-        "cuda-stub-delegates-to-cpu"
+        if cuda_available() {
+            "cuda-fused-ntt"
+        } else {
+            "cuda-unavailable-delegates-to-cpu"
+        }
     }
 
     fn poly_mul(&self, params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Poly {
-        // TODO(Phase 2, HERMES-U3): fused negacyclic NTT kernel —
-        // twist, forward NTT, pointwise mul, inverse NTT, untwist —
-        // ideally without leaving shared memory between stages.
-        self.fallback.poly_mul(params, a, b)
+        match cuda_poly_mul(params, a, b) {
+            Ok(p) => p,
+            Err(_) => self.fallback.poly_mul(params, a, b),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use umbra_core::{RlweParams, Rng};
+    use umbra_core::Rng;
 
-    #[test]
-    fn phase1_never_claims_cuda() {
-        assert!(!cuda_available());
-        assert_eq!(select_backend(), BackendKind::CpuReference);
+    fn random_poly(rng: &mut Rng, n: usize, q: u64) -> Poly {
+        Poly::new((0..n).map(|_| rng.uniform_mod(q)).collect(), q)
     }
 
     #[test]
-    fn stub_matches_cpu_backend() {
+    fn selection_matches_probe() {
+        // The Phase 1 test pinned "never claims CUDA" because no probe
+        // existed. The U3 rule replaces it: selection follows the probe,
+        // whichever way the probe answers on this machine.
+        if cuda_available() {
+            assert_eq!(select_backend(), BackendKind::Cuda);
+        } else {
+            assert_eq!(select_backend(), BackendKind::CpuReference);
+            assert_eq!(
+                CudaBackend::default().name(),
+                "cuda-unavailable-delegates-to-cpu"
+            );
+        }
+    }
+
+    #[test]
+    fn backend_matches_cpu_backend() {
         let params = RlweParams::new(1024);
         let mut rng = Rng::from_seed(3);
-        let a = Poly::new(
-            (0..1024).map(|_| rng.uniform_mod(params.q)).collect(),
-            params.q,
-        );
-        let b = Poly::new(
-            (0..1024).map(|_| rng.uniform_mod(params.q)).collect(),
-            params.q,
-        );
+        let a = random_poly(&mut rng, 1024, params.q);
+        let b = random_poly(&mut rng, 1024, params.q);
         assert_eq!(
             CudaBackend::default().poly_mul(&params, &a, &b),
             CpuNtt.poly_mul(&params, &a, &b)
         );
+    }
+
+    #[test]
+    fn gpu_matches_cpu_exactly_when_device_present() {
+        // The U3 correctness gate: bit-for-bit equality with the CPU
+        // reference at every supported N, on the ntt.rs known-answer
+        // patterns (uniform random + small coefficients). Skips cleanly
+        // on machines without a device — the gate runs on the GPU seat.
+        if !cuda_available() {
+            return;
+        }
+        let mut rng = Rng::from_seed(99);
+        for n in [1024usize, 2048, 4096] {
+            let params = RlweParams::new(n);
+            for case in 0..3 {
+                let a = random_poly(&mut rng, n, params.q);
+                let b = random_poly(&mut rng, n, params.q);
+                let gpu = cuda_poly_mul(&params, &a, &b).unwrap_or_else(|e| {
+                    panic!("N={n} case {case}: forced CUDA call failed: {e:?}")
+                });
+                assert_eq!(gpu, CpuNtt.poly_mul(&params, &a, &b), "mismatch at N={n} case {case}");
+            }
+            // Small-coefficient pattern: a twist sign error shows up here.
+            let sparse = |rng: &mut Rng| {
+                Poly::new((0..n).map(|_| rng.next_below(3)).collect::<Vec<_>>(), params.q)
+            };
+            let a = sparse(&mut rng);
+            let b = sparse(&mut rng);
+            let gpu = cuda_poly_mul(&params, &a, &b).expect("forced CUDA call failed");
+            assert_eq!(gpu, CpuNtt.poly_mul(&params, &a, &b), "small-coeff mismatch at N={n}");
+        }
     }
 }
