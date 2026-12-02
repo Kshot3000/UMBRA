@@ -1,0 +1,35 @@
+  fwd  N=1024  mean=96.258 us  p50=96.600 us  p95=97.900 us  (iters=1953)
+  inv  N=1024  mean=110.175 us  p50=108.600 us  p95=112.700 us  (iters=1953)
+  mul  N=1024  mean=358.894 us  p50=352.800 us  p95=385.300 us  (iters=1953)
+  fwd  N=2048  mean=206.539 us  p50=204.600 us  p95=210.500 us  (iters=976)
+  inv  N=2048  mean=235.898 us  p50=232.900 us  p95=249.500 us  (iters=976)
+  mul  N=2048  mean=770.410 us  p50=766.300 us  p95=820.200 us  (iters=976)
+  fwd  N=4096  mean=448.515 us  p50=442.900 us  p95=475.300 us  (iters=488)
+  inv  N=4096  mean=505.493 us  p50=499.500 us  p95=536.100 us  (iters=488)
+  mul  N=4096  mean=1638.892 us  p50=1635.300 us  p95=1684.000 us  (iters=488)
+
+N = 1024  (q = 998244353, primitive root = 3, iters = 1953)
+  ---- umbra-core CPU reference (single-threaded, release) ----
+  correctness: fwd->inv roundtrip OK; mul == naive oracle OK
+
+N = 2048  (q = 998244353, primitive root = 3, iters = 976)
+  ---- umbra-core CPU reference (single-threaded, release) ----
+  correctness: fwd->inv roundtrip OK; mul == naive oracle OK
+
+N = 4096  (q = 998244353, primitive root = 3, iters = 488)
+  ---- umbra-core CPU reference (single-threaded, release) ----
+  correctness: fwd->inv roundtrip OK; mul == naive oracle OK
+
+CPU baseline complete (all correctness gates passed).
+{
+  "harness": "umbra-eval/umbra-cpu-bench",
+  "crate": "umbra-core", "crate_version": "0.1.0",
+  "arch": "x86_64", "os": "windows",
+  "workload": "ntt fwd/inv + negacyclic mul (q=998244353, primitive root 3)", "single_threaded": true, "correctness": "fwd-inv roundtrip + naive mul oracle, per N, before timing",
+  "rows": [
+    {"n": 1024, "q": 998244353, "iters": 1953, "fwd_mean_ns": 96258, "fwd_p50_ns": 96600, "fwd_p95_ns": 97900, "inv_mean_ns": 110175, "inv_p50_ns": 108600, "inv_p95_ns": 112700, "mul_mean_ns": 358894, "mul_p50_ns": 352800, "mul_p95_ns": 385300},
+    {"n": 2048, "q": 998244353, "iters": 976, "fwd_mean_ns": 206539, "fwd_p50_ns": 204600, "fwd_p95_ns": 210500, "inv_mean_ns": 235898, "inv_p50_ns": 232900, "inv_p95_ns": 249500, "mul_mean_ns": 770410, "mul_p50_ns": 766300, "mul_p95_ns": 820200},
+    {"n": 4096, "q": 998244353, "iters": 488, "fwd_mean_ns": 448515, "fwd_p50_ns": 442900, "fwd_p95_ns": 475300, "inv_mean_ns": 505493, "inv_p50_ns": 499500, "inv_p95_ns": 536100, "mul_mean_ns": 1638892, "mul_p50_ns": 1635300, "mul_p95_ns": 1684000}
+  ]
+}
+

@@ -38,7 +38,7 @@ fn percentile(sorted: &mut [u128], p: f64) -> f64 {
     sorted[idx.min(sorted.len() - 1)] as f64
 }
 
-fn measure(n: usize, op: &mut impl FnMut()) -> Stats {
+fn measure<T>(n: usize, op: &mut impl FnMut() -> T) -> Stats {
     for _ in 0..3 {
         op(); // warmup (first GPU ops also do lazy device setup)
     }
@@ -58,7 +58,7 @@ fn measure(n: usize, op: &mut impl FnMut()) -> Stats {
     }
 }
 
-fn estimate(op: &mut impl FnMut()) -> usize {
+fn estimate<T>(op: &mut impl FnMut() -> T) -> usize {
     let mut ts: Vec<u128> = Vec::with_capacity(10);
     for _ in 0..10 {
         let t = Instant::now();
@@ -137,18 +137,26 @@ pub fn run() {
     let csk_bytes = bincode::serialize(&csk).expect("serialize compressed server key").len();
 
     let vram_at_start = vram_used_mib();
-    let gpu_key_vram_delta: Option<u64> = if gpu {
-        let before = vram_used_mib();
-        let gk = csk.decompress_to_gpu();
-        set_server_key(gk);
-        let after = vram_used_mib();
-        match (before, after) {
-            (Some(b), Some(a)) => Some(a.saturating_sub(b)),
-            _ => None,
+    // GPU: CudaServerKey (decompressed to device); CPU: ServerKey. The GPU
+    // arm is cfg-gated because tfhe's decompress_to_gpu is behind its `gpu`
+    // feature, which the cpu variant crate does not enable.
+    let gpu_key_vram_delta: Option<u64> = {
+        #[cfg(feature = "gpu")]
+        {
+            let before = vram_used_mib();
+            let gk = csk.decompress_to_gpu();
+            set_server_key(gk);
+            let after = vram_used_mib();
+            match (before, after) {
+                (Some(b), Some(a)) => Some(a.saturating_sub(b)),
+                _ => None,
+            }
         }
-    } else {
-        set_server_key(csk); // CPU server key
-        None
+        #[cfg(not(feature = "gpu"))]
+        {
+            set_server_key(csk.decompress()); // CPU server key
+            None
+        }
     };
 
     // Plaintexts + ciphertexts (encryption is CPU-side in both variants).
@@ -163,11 +171,11 @@ pub fn run() {
     // ---- correctness gates BEFORE any timing --------------------------------
     // xor(true,false)=true; 27+3=30; 27*3=81.
     let c_xor = a.clone() ^ b.clone();
-    let ok_xor = c_xor.decrypt(&ck) == true;
+    let ok_xor = FheDecrypt::<bool>::decrypt(&c_xor, &ck) == true;
     let c_add = x.clone() + y.clone();
-    let ok_add = c_add.decrypt(&ck) == 30u8;
+    let ok_add = FheDecrypt::<u8>::decrypt(&c_add, &ck) == 30u8;
     let c_mul = x.clone() * y.clone();
-    let ok_mul = c_mul.decrypt(&ck) == 81u8;
+    let ok_mul = FheDecrypt::<u8>::decrypt(&c_mul, &ck) == 81u8;
     if !(ok_xor && ok_add && ok_mul) {
         eprintln!(
             "CORRECTNESS FAILED: xor={} add={} mul={}",
