@@ -39,6 +39,7 @@ mod ffi {
             b: *const u32,
             n: u32,
             q: u32,
+            mu: u64,
             omega: u32,
             omega_inv: u32,
             psi: u32,
@@ -53,6 +54,7 @@ mod ffi {
             out: *mut u32,
             n: u32,
             q: u32,
+            mu: u64,
             omega: u32,
             omega_inv: u32,
             psi: u32,
@@ -119,7 +121,7 @@ pub fn cuda_poly_mul(params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Result<P
     }
     #[cfg(feature = "cuda")]
     {
-        let (av, bv, scalars, q32) = prep(params, a, b)?;
+        let (av, bv, scalars, q32, mu) = prep(params, a, b)?;
         let mut out = vec![0u32; n];
         // SAFETY: all three buffers have length n; the FFI writes exactly
         // n u32s to `out` and reads n from each input.
@@ -130,6 +132,7 @@ pub fn cuda_poly_mul(params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Result<P
                 out.as_mut_ptr(),
                 n as u32,
                 q32,
+                mu,
                 scalars[0],
                 scalars[1],
                 scalars[2],
@@ -152,7 +155,7 @@ fn prep(
     params: &dyn LatticeParams,
     a: &Poly,
     b: &Poly,
-) -> Result<(Vec<u32>, Vec<u32>, [u32; 5], u32), CudaError> {
+) -> Result<(Vec<u32>, Vec<u32>, [u32; 5], u32, u64), CudaError> {
     if !cuda_available() {
         return Err(CudaError::NoDevice);
     }
@@ -182,7 +185,10 @@ fn prep(
             })
             .collect()
     };
-    Ok((to_u32(a), to_u32(b), scalars, q as u32))
+    // Barrett constant for the kernel's mulmod: floor(2^62 / q), valid
+    // because q < 2^30 and every product stays below 2^60.
+    let mu = ((1u128 << 62) / q as u128) as u64;
+    Ok((to_u32(a), to_u32(b), scalars, q as u32, mu))
 }
 
 /// Microseconds per fused-kernel launch with buffers resident on the
@@ -207,7 +213,7 @@ pub fn cuda_kernel_only_us(
     }
     #[cfg(feature = "cuda")]
     {
-        let (av, bv, scalars, q) = prep(params, a, b)?;
+        let (av, bv, scalars, q, mu) = prep(params, a, b)?;
         // SAFETY: both buffers have length n; the FFI reads n u32s from
         // each and writes only to its own device allocations.
         let us = unsafe {
@@ -216,6 +222,7 @@ pub fn cuda_kernel_only_us(
                 bv.as_ptr(),
                 n as u32,
                 q,
+                mu,
                 scalars[0],
                 scalars[1],
                 scalars[2],
