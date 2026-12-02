@@ -159,8 +159,12 @@ pub fn run() {
                 tfhe::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_3_CARRY_3_KS_PBS_TUNIFORM_2M128,
             );
         } else if ladder == "m4c4" {
+            // tfhe 1.8.2 defines M4C4 (lwe 1160, poly 32768, msg/carry 16/16) in
+            // the v1_8 layer but does NOT re-export it as a public alias in
+            // shortint::parameters (only M1C1/M2C2/M3C3 are aliased). Reference
+            // it by its full public path instead of the absent alias.
             builder = builder.use_custom_parameters(
-                tfhe::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128,
+                tfhe::shortint::parameters::v1_8::multi_bit::tuniform::p_fail_2_minus_128::ks_pbs_gpu::V1_8_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128,
             );
         }
         builder.use_dedicated_oprf_key(true).build()
