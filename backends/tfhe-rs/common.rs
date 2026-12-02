@@ -118,14 +118,52 @@ fn is_gpu() -> bool {
     }
 }
 
+// Parameter ladder for the GPU variant (U2 follow-up, VRAM sweep on RTX 3090).
+// UMBRA_EVAL_PARAMS selects a named tfhe 1.8.2 GPU parameter set (all
+// 2^-128, multi-bit group-4, t-uniform). The default keeps the shipped U2
+// config exactly:
+//   "default": ConfigBuilder::default() ==
+//              PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
+//              (lwe 920, poly 2048, msg/carry 4/4, algorithmic cost ~100)
+//   "m3c3":    PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_3_CARRY_3_KS_PBS_TUNIFORM_2M128
+//              (lwe 1040, poly 8192, msg/carry 8/8, algorithmic cost ~810)
+//   "m4c4":    PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128
+//              (lwe 1160, poly 32768, msg/carry 16/16, algorithmic cost ~7147)
+// The CPU variant ignores UMBRA_EVAL_PARAMS.
+#[cfg(feature = "gpu")]
+fn ladder_params() -> &'static str {
+    match std::env::var("UMBRA_EVAL_PARAMS").as_deref() {
+        Ok("m3c3") => "m3c3",
+        Ok("m4c4") => "m4c4",
+        _ => "default",
+    }
+}
+
+#[cfg(not(feature = "gpu"))]
+fn ladder_params() -> &'static str {
+    "default"
+}
+
 pub fn run() {
     let gpu = is_gpu();
 
     // Crypto params: ConfigBuilder::default() in both variants (identical
     // params => fair CPU-vs-GPU comparison); the GPU variant adds a dedicated
-    // OPRF key, mirroring the upstream GPU quickstart setup.
+    // OPRF key, mirroring the upstream GPU quickstart setup. Non-default
+    // ladder steps (UMBRA_EVAL_PARAMS) apply to the GPU variant only.
+    let ladder = ladder_params();
     let config = if gpu {
-        ConfigBuilder::default().use_dedicated_oprf_key(true).build()
+        let mut builder = ConfigBuilder::default();
+        if ladder == "m3c3" {
+            builder = builder.use_custom_parameters(
+                tfhe::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_3_CARRY_3_KS_PBS_TUNIFORM_2M128,
+            );
+        } else if ladder == "m4c4" {
+            builder = builder.use_custom_parameters(
+                tfhe::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128,
+            );
+        }
+        builder.use_dedicated_oprf_key(true).build()
     } else {
         ConfigBuilder::default().build()
     };
@@ -206,7 +244,11 @@ pub fn run() {
 
     let variant = if gpu { "gpu" } else { "cpu" };
     let params = if gpu {
-        "tfhe 1.8.2 ConfigBuilder::default() + use_dedicated_oprf_key(true), CudaServerKey on GPU"
+        match ladder {
+            "m3c3" => "tfhe 1.8.2 PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_3_CARRY_3_KS_PBS_TUNIFORM_2M128 (lwe 1040, poly 8192, msg/carry 8/8) + use_dedicated_oprf_key(true), CudaServerKey on GPU",
+            "m4c4" => "tfhe 1.8.2 PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128 (lwe 1160, poly 32768, msg/carry 16/16) + use_dedicated_oprf_key(true), CudaServerKey on GPU",
+            _ => "tfhe 1.8.2 ConfigBuilder::default() + use_dedicated_oprf_key(true), CudaServerKey on GPU",
+        }
     } else {
         "tfhe 1.8.2 ConfigBuilder::default(), CPU server key"
     };
