@@ -50,3 +50,86 @@ run start) is collected by the runner and merged into the JSON.
 `tfhe` is pinned to 1.8.2 in both Cargo.toml files. The exact resolved
 version + checksum must be read from the crate's `Cargo.lock` after each
 build and recorded in the evidence doc — do not trust the manifest alone.
+
+## Silent Gavel GPU load test
+
+Hermes measured a total of 2,026 MiB peak device memory during U2's
+single-operation GPU runs. The next target is sustained throughput on
+Silent Gavel's auction workload. Run independent auctions simultaneously
+with one evaluation key resident on the selected GPU. Each worker gets a
+CUDA stream and shares the resident key.
+[HERMES-U2 results](../../docs/evidence/hermes-u2.md)
+and [TFHE-rs GPU scheduling](https://docs.zama.org/tfhe-rs/hardware-acceleration/run-on-gpu/multi-gpu).
+
+### Run the paired sweep
+
+Use the dedicated RTX 3090 and the WSL2 CUDA setup from HERMES-U2. Run both
+backends in the same distro and keep other GPU workloads idle. The runner
+uses the GPU selected by `--gpu` (an `nvidia-smi` index or UUID) and pins
+the CUDA process to that card. Use Python 3, Rust 1.91.1 or newer, and a
+CUDA toolkit on the GPU side.
+
+```bash
+# From the repository root
+set -o pipefail
+export CUDA_MODULE_LOADING=EAGER
+python3 backends/tfhe-rs/bench-silent-gavel.py gpu --gpu 0 --workers 1,2,4,8,16 --jobs 96 |
+  tee silent-gavel-3090.jsonl
+python3 backends/tfhe-rs/bench-silent-gavel.py cpu --workers 1,2,4 --jobs 24 |
+  tee silent-gavel-cpu.jsonl
+```
+
+Both builds use their locked TFHE-rs 1.8.2 dependencies and the same explicit
+group-4 PBS parameters, the GPU preset used for a controlled comparison.
+Repeat the winning GPU setting with `--jobs 24` to pair it with the CPU
+run. Each run generates its own disposable key and
+encrypts the same synthetic fixture sequence. It checks all six edge cases
+before timing, then checks every measured result against its expected
+winner and price. A CUDA run checks that the output was produced on the GPU
+and returns an error on failure. For a quick smoke test, use
+`--workers 1,2 --jobs 6`. For sustained data, use up to 256 jobs with the same
+job count at each compared worker setting.
+
+### Read the results
+
+- **Auctions per second** covers all jobs from starting the worker threads
+  through collecting the encrypted output. The timed GPU path includes
+  ciphertext transfers in both directions. Key setup, client encryption,
+  final decryption, and chain or network work are outside that interval.
+- **p50 and p95 service latency** measure the time from a worker picking up
+  a job to returning its encrypted result. A deployed service also needs to
+  account for queue wait.
+- **GPU telemetry** samples during the timed window. VRAM is device-wide
+  allocated memory. GPU and memory activity are sampled busy time. Use
+  `null` for unsupported counters and increase the job count if a run
+  captures too few samples. [NVIDIA counter definitions](https://nvidia.custhelp.com/app/answers/detail/a_id/3751/).
+
+Repeat the fastest points and compare their p95 service latency. Try 32
+workers if throughput is still rising at 16 and memory is available. If
+throughput flattens with GPU idle gaps, capture a CUDA timeline with Nsight
+Systems to distinguish host launch gaps, transfers, and PBS kernel time.
+If transfers dominate, benchmark grouping the uploads for each job. If
+comparison kernels dominate, measure the same 35-bit packed score using
+TFHE-rs's 40-bit type. Use kernel profiling to distinguish memory bandwidth
+limits from SM limits when the device stays busy. If a run fails, keep its
+failure record and repeat the preceding successful setting. Run the same
+sweep on an RTX 5090 when available before comparing the two cards.
+[NVIDIA Nsight Systems](https://developer.nvidia.com/nsight-systems).
+
+### Auction rules and Midnight integration
+
+The fixtures mirror Silent Gavel's eight-slot result rule. The greatest
+qualifying bid wins, equality meets the encrypted reserve, and ties favor
+the earliest accepted slot. The worker receives fixed-size ciphertext
+inputs, uses a seven-comparison tournament, and returns one encrypted
+result. The result encodes the winning slot and price or a no-winner
+sentinel. Only the local fixture harness holds the test decryption key.
+[Silent Gavel Compact contract](https://github.com/Kshot3000/Midnight-Dapps-Sites-Research/blob/main/apps/silent-gavel/contract/silent-gavel.compact).
+
+The benchmark runs offline with synthetic inputs. The existing Compact
+contract's finalizer consumes private bid openings. A future UMBRA bridge
+needs to bind the encrypted inputs to admitted on-chain slots, prove
+that the amount and slot encoded in each ciphertext match its committed
+bid, and specify who can decrypt the winner and what Midnight verifies
+before accepting a result. Commitments bind inputs and outputs to the job.
+Execution correctness requires its own verification.

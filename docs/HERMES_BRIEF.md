@@ -67,6 +67,16 @@ No speedup claim without that same-machine baseline next to it.
   reference's results exactly (the known-answer pattern in
   `umbra-core`'s NTT tests) before any timing number counts.
 
+### Follow-up to HERMES-U2 — Silent Gavel GPU load test
+
+Use the dedicated RTX 3090 and the [Silent Gavel workload and runner](../backends/tfhe-rs/README.md#silent-gavel-gpu-load-test)
+to measure 1, 2, 4, 8, and 16 simultaneous encrypted auctions with one
+resident evaluation key. Run the paired TFHE-rs CPU baseline inside the
+same WSL2 distro. Bring back the best reproducible auctions per second,
+p95 service latency, and sampled GPU activity, power, and VRAM, plus a
+CUDA timeline if throughput plateaus. A TFHE-rs product result and the
+custom `umbra-core` NTT comparison answer different performance questions.
+
 ## Rules for your lane
 
 - **Measured numbers only.** No estimated, extrapolated, or
