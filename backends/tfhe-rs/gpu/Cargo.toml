@@ -4,6 +4,11 @@
 name = "umbra-eval-tfhe-gpu"
 version = "0.1.0"
 edition = "2021"
+default-run = "umbra-eval-tfhe-gpu"
+
+[[bin]]
+name = "umbra-silent-gavel"
+path = "../silent_gavel.rs"
 
 [features]
 default = ["gpu"]

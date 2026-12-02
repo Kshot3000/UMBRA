@@ -13,7 +13,7 @@ private order books, confidential inference) without ever decrypting
 it, replacing trusted-hardware assumptions (TEEs) with lattice-based
 mathematics.
 
-## Honest status — Phase 1: CPU reference only
+## Status — CPU reference and standalone GPU experiments
 
 | Claim | Status |
 |---|---|
@@ -21,8 +21,8 @@ mathematics.
 | LWE single-bit encrypt/decrypt, add & scalar mul, RLWE→LWE sample extraction | ✅ Implemented, tested (`umbra-core::lwe`; workspace suite 26 passed) |
 | LWE key switching | ❌ Not implemented — extraction only; switching key is the next LWE step (see roadmap) |
 | Forward/inverse NTT, negacyclic ring multiplication | ✅ Implemented, tested against naive O(N²) reference |
-| CUDA / GPU acceleration | ❌ **None yet.** `umbra-cuda` is a trait stub that delegates to CPU. No speedup is claimed. |
-| Bootstrapping (PBS), ciphertext×ciphertext multiplication | ❌ Not implemented — Phase 2+ |
+| CUDA / GPU acceleration | TFHE-rs ran on an RTX 3090 in WSL2 ([HERMES-U2](docs/evidence/hermes-u2.md)). The in-tree `umbra-cuda` trait stub still delegates to the CPU. |
+| Bootstrapping (PBS), ciphertext×ciphertext multiplication | Benchmarked in standalone TFHE-rs. The custom backend remains Phase 2+ work. |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) |
 | Midnight Compact contract / on-chain integration | ❌ Types sketched in `umbra-midnight`; no contract yet — Phase 4 |
 | Security | ⚠️ **No security claim.** Teaching/reference parameters, a deterministic non-cryptographic PRNG, and a non-constant-time sampler. Do not protect real data with this. |
@@ -32,11 +32,13 @@ mathematics.
 ```sh
 cargo test --workspace          # full test suite
 cargo run -p umbra-node         # demo: encrypt two toy bids (76, 92),
-                                # homomorphic-add, decrypt, print noise
+                                # compute bitwise XOR, decrypt, print noise
 ```
 
-No external crates — the workspace builds offline with a stock Rust
-toolchain.
+The core workspace builds offline with a stock Rust toolchain. The standalone
+[Silent Gavel GPU benchmark](backends/tfhe-rs/README.md#silent-gavel-gpu-load-test)
+uses TFHE-rs to evaluate encrypted auctions. It sweeps concurrent jobs on one
+GPU and records checked auctions per second, service latency, and GPU telemetry.
 
 ## Layout
 
