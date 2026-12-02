@@ -1,0 +1,15 @@
+== U2B batch build ==
+warning: field `gate` is never read
+   --> src/main.rs:258:5
+    |
+255 | struct StreamRec {
+    |        --------- field in this struct
+...
+258 |     gate: bool,
+    |     ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `umbra-eval-tfhe-batch` (bin "umbra-eval-tfhe-batch") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.16s
+== U2B batch run ==

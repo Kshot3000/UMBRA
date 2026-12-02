@@ -14,8 +14,10 @@ backends/tfhe-rs/
   common.rs       shared bench source (single source of truth, included by both crates)
   gpu/            tfhe = { version = "1.8.2", features = ["gpu"] }  -> GPU variant
   cpu/            tfhe = { version = "1.8.2" }                      -> CPU variant (same ops)
+  batch/          tfhe = { version = "1.8.2", features = ["gpu"] }  -> U2B batch / multi-stream variant
   run-gpu.sh      runner for the GPU variant (Linux host, e.g. WSL2)
   run-cpu.sh      runner for the CPU variant
+  run-batch.sh    runner for the U2B batch variant (GPU batch + stream sweep, then CPU comparison)
 ```
 
 ## What it measures
@@ -40,6 +42,8 @@ the dead-end record in `docs/evidence/hermes-u2.md`).
 # inside a Linux distro with CUDA toolkit + rustup:
 ./run-gpu.sh /path/to/out/tfhe-gpu-<ts>.json
 ./run-cpu.sh /path/to/out/tfhe-cpu-<ts>.json
+./run-batch.sh      # U2B: FheBool XOR batch sweep (1..2048), stream sweep (1/4/8/16),
+                    # resident-key check, CPU comparison — one decompress for the whole sweep
 ```
 
 The record's `machine` block (GPU model, driver, toolkit, rustc, free VRAM at

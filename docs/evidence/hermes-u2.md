@@ -249,6 +249,116 @@ Comparison caveats:
   as the reference CPU NTT number only (same-machine pairing: §4.3a).
 - Machine labels: every row above states its machine; no row mixes the two.
 
+### 5.1 Batch-throughput addendum (U2B — assigned in PR #2 review, 2026-12-02)
+
+Scope per the assignment: (1) FheBool XOR batch sweep, single thread,
+batch 1/32/128/512/2048; (2) stream sweep at batch 512/2048 across
+1/4/8/16 CUDA streams — the batch is split into `streams` equal slices of
+`batch/streams` ciphertexts, and each worker thread runs
+`n_batches_per_thread` timed slice passes (chosen to target ~8 s of wall,
+clamped to 1..50): total_ops = batch × n_batches_per_thread, i.e. 512 for
+batch 512/1 stream and 2,048 for the other seven configs; (3)
+resident-server-key check (the GPU key is decompressed
+exactly once and held for the whole sweep; the one-time VRAM delta must not
+repeat); (4) CPU comparison at batch 512/2048; (5) saturation read. Same
+machine (§1a), same backend (tfhe 1.8.2, Cargo.lock checksums as §4.1).
+Same correctness convention: every timed config first runs a
+decrypt-and-compare gate over its full measured batch (per thread, for
+stream configs) — `gate PASSED` in the progress log — and a gate failure
+aborts the run. Seed `0x544251545f423030` (the "U2B-BS" tag + date, as
+logged in the JSON `seed` field), per-config
+rule `SEED ^ batch*1000003 ^ streams*7919 ^ phase_id`. Run: 2026-12-02,
+wall 950.8 s (`elapsed_s` in the log), pre-run GPU 553 MiB / 0 % (progress
+line 1), post-run 9,348 MiB resident (progress line 45). Release build of
+`backends/tfhe-rs/batch/` (standalone variant crate), binary 27,818,040 B,
+final link `Finished release profile [optimized] target(s) in 1.59s` on the cached tfhe/CUDA
+dependency graph. Logs:
+`docs/evidence/runs/u2b-batch-bedrrom-20261202.log` (harness JSON),
+`u2b-batch-bedrrom-20261202.stderr.log` (progress),
+`u2b-batch-bedrrom-20261202.stdout.json` (wrapper stdout),
+`u2b-batch-bedrrom-20261202.log.raw` (pre-fix raw bytes — see the §6 note).
+
+**Batch sweep — single thread, 16-stream resident key** (ms/op =
+per-ciphertext mean; wall = timed phase; p50 = p95 for the n=1 rows):
+
+| batch | ms/op mean | ops/s | batch p50 µs | batch p95 µs | n_batches | wall s | util max % |
+|---|---|---|---|---|---|---|---|
+| 1 | 14.5728 | 68.621 | 14435.000 | 15158.000 | 564 | 8.219 | 84 |
+| 32 | 12.0157 | 83.225 | 383563.000 | 389519.000 | 21 | 8.075 | 93 |
+| 128 | 11.9988 | 83.341 | 1536390.000 | 1545212.000 | 5 | 7.679 | 93 |
+| 512 | 12.0248 | 83.161 | 6156705.000 | 6156705.000 | 1 | 6.157 | 93 |
+| 2048 | 12.1651 | 82.202 | 24914199.000 | 24914199.000 | 1 | 24.914 | 94 |
+
+**Stream sweep** (total_ops per config: 512 for batch 512/1 stream, 2,048
+for the other seven; throughput is wall-based;
+per-thread slice wall quoted in both observed forms — JSON mean of the
+per-thread warm-slice walls, and the progress-log median):
+
+| batch | streams | wall s | ops/s | ms/op | slice mean ms | slice median ms | peak MiB | util max % |
+|---|---|---|---|---|---|---|---|---|
+| 512 | 1 | 6.371 | 80.369 | 12.4426 | 6163.901 | 6163.901 | 9356 | 94 |
+| 512 | 4 | 8.001 | 255.963 | 3.9068 | 1926.428 | 1934.403 | 9362 | 100 |
+| 512 | 8 | 9.204 | 222.505 | 4.4943 | 2149.107 | 2158.830 | 9368 | 100 |
+| 512 | 16 | 9.116 | 224.661 | 4.4511 | 2219.473 | 2266.156 | 9412 | 99 |
+| 2048 | 1 | 25.054 | 81.742 | 12.2336 | 25082.954 | 25082.954 | 9476 | 94 |
+| 2048 | 4 | 8.722 | 234.819 | 4.2586 | 8076.129 | 8071.139 | 9476 | 100 |
+| 2048 | 8 | 10.756 | 190.404 | 5.2520 | 10647.169 | 10621.143 | 9476 | 99 |
+| 2048 | 16 | 9.549 | 214.477 | 4.6625 | 9872.623 | 9920.989 | 9476 | 99 |
+
+**CPU comparison** (single thread, same config family, gated):
+
+| batch | warm ms | wall s | ops/s | ms/op |
+|---|---|---|---|---|
+| 512 | 9549.750 | 9.692 | 52.829 | 18.9291 |
+| 2048 | 38588.438 | 38.609 | 53.044 | 18.8521 |
+
+**Key footprint and resident check.** Client key 31,305 B and compressed
+server key 241,254,798 B — identical to §4.1 (same config family). The U2B
+key is decompressed with `decompress_to_specific_gpu(
+CustomMultiGpuIndexes(16))` in 2.583 s; the 16-stream GPU key costs
+**8,767 MiB** vs the 1,471 MiB default single-stream decompress of §4.1
+— 5.96×, 35.7 % of the 24,576 MiB card. VRAM trace: 553 MiB (start, idle)
+→ 9,320 (post-decompress) → 9,348 (post-GPU phases) → **9,476 peak (38.6
+%)** → 9,348 (end). Resident check **passed**: exactly one decompress; the
+one-time delta does not repeat across the 15.8 min sweep; end VRAM is
+post-decompress plus the ciphertext working set. Peak VRAM grows 9,356 →
+9,476 MiB as the measured ciphertext batch grows 512 → 2,048.
+
+**Saturation read.**
+1. Batching a single thread does not amortize the per-op cost: ms/op is
+   14.5728 at batch 1, then flat at 11.9988–12.1651 across batch
+   32–2,048. A single-op PBS on the 16-stream key costs 11.9988–12.4426 ms
+   per ciphertext (+1.2 % to +4.9 % vs the 1-stream key's 11,859.524 µs,
+   §4.1); single-thread throughput is flat at 82.202–83.341 ops/s for
+   batch ≥ 32
+   (68.621 at batch 1, launch-bound).
+2. Throughput scales with stream concurrency and saturates at 4 streams:
+   batch 512 goes 80.369 → 255.963 ops/s (3.18×) at 4 streams, then
+   declines to 222.505 (8) and 224.661 (16); batch 2,048: 81.742 →
+   234.819 (2.87×) at 4, then 190.404 (8), 214.477 (16). `util_max`
+   reaches 99–100 % from 4 streams up. The RTX 3090 (sm_86) is
+   compute-saturated at ~4 concurrent PBS streams; 8/16 streams only add
+   contention (wall time increases).
+3. Vs CPU: 1.55–1.57× single-stream; 4.85× at batch 512 (255.963 /
+   52.829 ops/s) and 4.43× at batch 2,048 (234.819 / 53.044 ops/s) at 4
+   streams. CPU is flat at ~53 ops/s regardless of batch (18.8521–18.9291
+   ms/op) — the same flat shape as GPU single-thread, so the GPU:CPU gap
+   is a constant per-op factor, not a batch effect.
+4. Footprint trade: the 16-stream key (8,767 MiB) buys the concurrency
+   headroom; peak 9,476 MiB still leaves ~2.6× headroom for co-located
+   16-stream keys per 3090 (vs ~12× for 1-stream keys, §7 conclusion).
+
+Caveats:
+- The stream sweep re-ran the batch 512/2,048 single-thread configs
+  (fresh ciphertexts, separate gate); its single-thread rows (80.369 /
+  81.742 ops/s) differ slightly from the batch-sweep single-thread rows
+  (83.161 / 82.202 ops/s) — both quoted as logged.
+- The 16-stream key's per-op cost (12.0–12.4 ms) is measured on a
+  different decompress choice than §4.1 (default); the two are comparable
+  and are reported separately.
+- Per-thread slice stats appear in two observed forms (JSON mean vs
+  progress-log median), differing by ≤ 2.1 %; both are quoted.
+
 ## 6. Commands for every run
 
 All bedrrom runs execute inside WSL2 (Ubuntu 24.04.5, kernel
@@ -309,8 +419,33 @@ NTT baseline (MSVC, Windows side of bedrrom, machine idle):
 ssh hermes@bedrrom "powershell -NoProfile -Command \"cd C:\Users\hermes\UMBRA; .\target\release\umbra-cpu-bench.exe --n 1024,2048,4096\""
 ```
 
+U2B batch throughput (machine idle; source mirrored to `/root/u2/umbra` as
+above; the `batch/` harness crate and `run-batch.sh` are committed on this
+branch):
+
+```bash
+# build (release; tfhe/CUDA dependency graph cached from the U2 build;
+# staged wrapper: CUDA toolkit autodetect, cargo build --release in
+# backends/tfhe-rs/batch, CARGO_EXIT=0, final link "Finished release
+# profile [optimized] target(s) in 1.59s")
+ssh hermes@bedrrom "wsl -d Ubuntu-24.04 -u root -- bash /mnt/c/Users/hermes/u2b-build3-lf.sh"
+
+# sweep (staged wrapper: PATH incl. cargo; cd backends/tfhe-rs;
+# ./run-batch.sh > /root/u2/u2b-run-stdout.json 2> /root/u2/u2b-run-stderr.log)
+ssh hermes@bedrrom "wsl -d Ubuntu-24.04 -u root -- bash /mnt/c/Users/hermes/u2b-run-lf.sh"
+```
+
 (Exact run outputs: `docs/evidence/runs/u2-gpu-bedrrom-20261202.log`,
-`u2-cpu-bedrrom-20261202.log`, `u2-ntt-bedrrom-20261202.log`.)
+`u2-cpu-bedrrom-20261202.log`, `u2-ntt-bedrrom-20261202.log`,
+`u2b-batch-bedrrom-20261202.log`, `u2b-batch-bedrrom-20261202.stderr.log`,
+`u2b-batch-bedrrom-20261202.stdout.json`,
+`u2b-batch-bedrrom-20261202.log.raw`. Note on the U2B `.log`: the run's
+`run-batch.sh` metadata-merge step aborted because the binary emitted the
+hex seed unquoted (invalid JSON — pre-fix bytes preserved as `.log.raw`);
+the committed `.log` is that raw output with **only** the seed token quoted
+and `0x`-prefixed (single diff at byte 5523 of 5,620) — exactly what the
+fixed harness on this branch prints. All measured values are byte-identical
+between `.raw` and `.log`.)
 
 ## 7. Conclusion
 
