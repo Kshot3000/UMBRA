@@ -69,6 +69,10 @@ See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
 - RNS support: multiple ~30-bit NTT-prime limbs, limb count treated as
   a noise/security decision and checked with a lattice estimator
   before any parameter set is described as secure.
+- Lattice threat model: parameter work follows
+  `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
+  cost model, production sets carry margin over the minimum, and the
+  cryptanalysis frontier is reviewed at every phase gate.
 - Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
   Phase 1 sampler interfaces.
 - Known-answer test vectors shared across every backend.
