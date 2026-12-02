@@ -9,7 +9,7 @@
 
 use std::time::Instant;
 
-use umbra_core::{CpuNtt, LatticeParams, NttBackend, Poly, RlweParams, Rng};
+use umbra_core::{CpuNtt, NttBackend, Poly, RlweParams, Rng};
 use umbra_cuda::{cuda_available, cuda_poly_mul, CudaBackend};
 
 fn random_poly(rng: &mut Rng, n: usize, q: u64) -> Poly {

@@ -186,7 +186,7 @@ impl NttBackend for CudaBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use umbra_core::Rng;
+    use umbra_core::{RlweParams, Rng};
 
     fn random_poly(rng: &mut Rng, n: usize, q: u64) -> Poly {
         Poly::new((0..n).map(|_| rng.uniform_mod(q)).collect(), q)
