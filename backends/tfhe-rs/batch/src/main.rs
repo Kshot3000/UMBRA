@@ -16,6 +16,7 @@
 
 use std::cmp::Ordering as CmpOrdering;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 use tfhe::prelude::*;
@@ -75,16 +76,16 @@ fn vram_now() -> (u64, u32) {
 }
 
 struct PeakSampler {
-    peak_mib: AtomicU64,
-    util_max: AtomicU32,
-    stop: AtomicBool,
+    peak_mib: Arc<AtomicU64>,
+    util_max: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
 }
 
 impl PeakSampler {
     fn start() -> Self {
-        let peak_mib = AtomicU64::new(0);
-        let util_max = AtomicU32::new(0);
-        let stop = AtomicBool::new(false);
+        let peak_mib = Arc::new(AtomicU64::new(0));
+        let util_max = Arc::new(AtomicU32::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
         let pk = peak_mib.clone();
         let um = util_max.clone();
         let st = stop.clone();
@@ -278,6 +279,11 @@ fn run_stream_config(key: &CudaServerKey, ck: &ClientKey, batch: usize, s: usize
 
     // Phase 1: per-thread gate (decrypt-and-compare) + warm + one timed slice.
     let (gate_ok, warm_slice_us): (bool, Vec<f64>) = std::thread::scope(|sc| {
+        // Copy-able slice refs: each move-closure captures a copy of the pointer,
+        // never the Vec itself (FheBool Vecs are shared read-only across threads).
+        let a_ref: &[FheBool] = &a;
+        let b_ref: &[FheBool] = &b;
+        let exp_ref: &[bool] = &exp;
         let handles: Vec<_> = (0..s)
             .map(|t| {
                 let lo = t * chunk;
@@ -285,11 +291,11 @@ fn run_stream_config(key: &CudaServerKey, ck: &ClientKey, batch: usize, s: usize
                 let k = key.clone();
                 sc.spawn(move || -> (bool, f64) {
                     set_server_key(k);
-                    let bad = verify_batch(ck, &a, &b, &exp, lo, hi);
+                    let bad = verify_batch(ck, a_ref, b_ref, exp_ref, lo, hi);
                     for _ in 0..3 {
-                        batch_op(&a[lo..hi], &b[lo..hi]);
+                        batch_op(&a_ref[lo..hi], &b_ref[lo..hi]);
                     }
-                    let tw = timed_batch_op(&a[lo..hi], &b[lo..hi]);
+                    let tw = timed_batch_op(&a_ref[lo..hi], &b_ref[lo..hi]);
                     (bad == 0, tw)
                 })
             })
@@ -325,6 +331,8 @@ fn run_stream_config(key: &CudaServerKey, ck: &ClientKey, batch: usize, s: usize
 
     // Phase 2: timed n_batches slice-batches per thread, all threads concurrently.
     let (wall_s, batch_us): (f64, Vec<f64>) = std::thread::scope(|sc| {
+        let a_ref: &[FheBool] = &a;
+        let b_ref: &[FheBool] = &b;
         let handles: Vec<_> = (0..s)
             .map(|t| {
                 let lo = t * chunk;
@@ -334,7 +342,7 @@ fn run_stream_config(key: &CudaServerKey, ck: &ClientKey, batch: usize, s: usize
                     set_server_key(k);
                     let mut ds = Vec::with_capacity(n_batches);
                     for _ in 0..n_batches {
-                        ds.push(timed_batch_op(&a[lo..hi], &b[lo..hi]));
+                        ds.push(timed_batch_op(&a_ref[lo..hi], &b_ref[lo..hi]));
                     }
                     ds
                 })
@@ -457,7 +465,7 @@ fn main() {
     let cfg_gpu = ConfigBuilder::default().use_dedicated_oprf_key(true).build();
     eprintln!("[u2b] generating GPU ClientKey (ConfigBuilder::default + dedicated opRF)");
     let t = Instant::now();
-    let ck = ClientKey::generate(&cfg_gpu);
+    let ck = ClientKey::generate(cfg_gpu);
     let ck_bytes = bincode::serialize(&ck).expect("ClientKey serialize").len();
     let csk = CompressedServerKey::new(&ck);
     let csk_bytes = bincode::serialize(&csk).expect("CompressedServerKey serialize").len();
@@ -471,11 +479,12 @@ fn main() {
         "[u2b] decompressing CudaServerKey: choice=Custom(CustomMultiGpuIndexes x{MAX_STREAMS} on GPU {GPU_INDEX})"
     );
     let t = Instant::now();
+    // Note: decompress_to_specific_gpu takes `impl Into<CudaGpuChoice>` by value and
+    // returns the key directly (panics on failure; no Result).
     let gpu_key: CudaServerKey = csk
         .decompress_to_specific_gpu(CudaGpuChoice::Custom(CustomMultiGpuIndexes::new(
             vec![GpuIndex::new(GPU_INDEX); MAX_STREAMS],
-        )))
-        .expect("decompress_to_specific_gpu");
+        )));
     let decompress_s = t.elapsed().as_secs_f64();
     let mem_after_key = vram_now().0;
     let key_delta = mem_after_key.saturating_sub(mem_before_key);
@@ -510,7 +519,7 @@ fn main() {
     // ---- Phase C: CPU comparison (separate plain config, as in the U2 CPU variant)
     eprintln!("[u2b] generating CPU keys (ConfigBuilder::default, plain)");
     let cfg_cpu = ConfigBuilder::default().build();
-    let ck2 = ClientKey::generate(&cfg_cpu);
+    let ck2 = ClientKey::generate(cfg_cpu);
     let csk2 = CompressedServerKey::new(&ck2);
     set_server_key(csk2.decompress());
     let mut cpu_recs = Vec::new();
@@ -539,13 +548,13 @@ fn main() {
     let cpu_json = cpu_recs.iter().map(cpu_rec_json).collect::<Vec<_>>().join(",");
     let peak_all = batch_recs
         .iter()
-        .chain(stream_recs.iter())
         .map(|r| r.peak_mib)
+        .chain(stream_recs.iter().map(|r| r.peak_mib))
         .max()
         .unwrap_or(0);
 
     let json = format!(
-        "{{\"task\":\"u2b-batch-throughput\",\"variant\":\"gpu+cpu\",\"tfhe_version\":\"1.8.2\",\"correctness\":\"passed\",\"params_gpu\":\"tfhe 1.8.2 ConfigBuilder::default() + use_dedicated_oprf_key(true); CudaServerKey on GPU {GPU_INDEX} built with {MAX_STREAMS} streams via CudaGpuChoice::Custom(CustomMultiGpuIndexes) — ONE decompress for the whole GPU sweep (resident key); batch sweep = single thread; stream sweep = S concurrent worker threads sharing the one resident key\",\"params_cpu\":\"tfhe 1.8.2 ConfigBuilder::default(), CPU CompressedServerKey::decompress, single thread\",\"key\":{{\"client_key_bytes\":{ck_bytes},\"compressed_server_key_bytes\":{csk_bytes},\"decompress_streams\":{MAX_STREAMS},\"decompress_gpu\":{GPU_INDEX},\"decompress_choice\":\"CustomMultiGpuIndexes\",\"decompress_seconds\":{decompress_s:.3},\"gpu_key_vram_delta_mib\":{key_delta}}},\"batch_sweep_single_thread\":[{batch_json}],\"stream_sweep\":[{stream_json}],\"cpu_comparison\":[{cpu_json}],\"vram\":{{\"used_at_start_mib\":{mem_start},\"util_at_start_pct\":{util_start},\"before_decompress_mib\":{mem_before_key},\"after_decompress_mib\":{mem_after_key},\"after_gpu_phases_mib\":{mem_after_gpu_phases},\"peak_used_mib\":{peak_all},\"used_at_end_mib\":{mem_end},\"resident_check\":\"{}\"}},\"seed\":{SEED:x},\"seed_rule\":\"SEED ^ batch*1000003 ^ streams*7919 ^ phase_id\",\"elapsed_s\":{elapsed:.1}}}",
+        "{{\"task\":\"u2b-batch-throughput\",\"variant\":\"gpu+cpu\",\"tfhe_version\":\"1.8.2\",\"correctness\":\"passed\",\"params_gpu\":\"tfhe 1.8.2 ConfigBuilder::default() + use_dedicated_oprf_key(true); CudaServerKey on GPU {GPU_INDEX} built with {MAX_STREAMS} streams via CudaGpuChoice::Custom(CustomMultiGpuIndexes) — ONE decompress for the whole GPU sweep (resident key); batch sweep = single thread; stream sweep = S concurrent worker threads sharing the one resident key\",\"params_cpu\":\"tfhe 1.8.2 ConfigBuilder::default(), CPU CompressedServerKey::decompress, single thread\",\"key\":{{\"client_key_bytes\":{ck_bytes},\"compressed_server_key_bytes\":{csk_bytes},\"decompress_streams\":{MAX_STREAMS},\"decompress_gpu\":{GPU_INDEX},\"decompress_choice\":\"CustomMultiGpuIndexes\",\"decompress_seconds\":{decompress_s:.3},\"gpu_key_vram_delta_mib\":{key_delta}}},\"batch_sweep_single_thread\":[{batch_json}],\"stream_sweep\":[{stream_json}],\"cpu_comparison\":[{cpu_json}],\"vram\":{{\"used_at_start_mib\":{mem_start},\"util_at_start_pct\":{util_start},\"before_decompress_mib\":{mem_before_key},\"after_decompress_mib\":{mem_after_key},\"after_gpu_phases_mib\":{mem_after_gpu_phases},\"peak_used_mib\":{peak_all},\"used_at_end_mib\":{mem_end},\"resident_check\":\"{}\"}},\"seed\":\"0x{SEED:x}\",\"seed_rule\":\"SEED ^ batch*1000003 ^ streams*7919 ^ phase_id\",\"elapsed_s\":{elapsed:.1}}}",
         if resident_ok { "passed" } else { "SUSPECT" }
     );
     println!("{json}");

@@ -1,0 +1,61 @@
+[u2b] start: vram_used=553 MiB, gpu_util=0%
+[u2b] generating GPU ClientKey (ConfigBuilder::default + dedicated opRF)
+[u2b] keys ready in 2.8s (ck=31305 B, csk=241254798 B)
+[u2b] decompressing CudaServerKey: choice=Custom(CustomMultiGpuIndexes x16 on GPU 0)
+[u2b] decompressed in 2.6s; vram 553 -> 9320 MiB (delta 8767 MiB)
+[u2b] main thread server key set; starting batch sweep (single thread)
+[u2b] batch=1 single-thread: encrypting 1 ciphertexts
+[u2b] batch=1 single-thread: gate PASSED (1/1 ops verified)
+[u2b] batch=1 single-thread: warm batch 14.183 ms, n_batches=564 (~7.999212 s)
+[u2b] batch=32 single-thread: encrypting 32 ciphertexts
+[u2b] batch=32 single-thread: gate PASSED (32/32 ops verified)
+[u2b] batch=32 single-thread: warm batch 384.032 ms, n_batches=21 (~8.064672 s)
+[u2b] batch=128 single-thread: encrypting 128 ciphertexts
+[u2b] batch=128 single-thread: gate PASSED (128/128 ops verified)
+[u2b] batch=128 single-thread: warm batch 1532.955 ms, n_batches=5 (~7.664775000000001 s)
+[u2b] batch=512 single-thread: encrypting 512 ciphertexts
+[u2b] batch=512 single-thread: gate PASSED (512/512 ops verified)
+[u2b] batch=512 single-thread: warm batch 6146.832 ms, n_batches=1 (~6.146832 s)
+[u2b] batch=2048 single-thread: encrypting 2048 ciphertexts
+[u2b] batch=2048 single-thread: gate PASSED (2048/2048 ops verified)
+[u2b] batch=2048 single-thread: warm batch 24866.707 ms, n_batches=1 (~24.866707 s)
+[u2b] stream-sweep batch=512 streams=1: encrypting 512 ciphertexts (chunk=512)
+[u2b] stream-sweep batch=512 streams=1: gate PASSED (512/512), median warm slice 6163.901 ms, n_batches/thread=1 (~6.163901 s wall)
+[u2b] stream-sweep batch=512 streams=4: encrypting 512 ciphertexts (chunk=128)
+[u2b] stream-sweep batch=512 streams=4: gate PASSED (512/512), median warm slice 1934.403 ms, n_batches/thread=4 (~7.737612 s wall)
+[u2b] stream-sweep batch=512 streams=8: encrypting 512 ciphertexts (chunk=64)
+[u2b] stream-sweep batch=512 streams=8: gate PASSED (512/512), median warm slice 2158.830 ms, n_batches/thread=4 (~8.63532 s wall)
+[u2b] stream-sweep batch=512 streams=16: encrypting 512 ciphertexts (chunk=32)
+[u2b] stream-sweep batch=512 streams=16: gate PASSED (512/512), median warm slice 2266.156 ms, n_batches/thread=4 (~9.064624 s wall)
+[u2b] stream-sweep batch=2048 streams=1: encrypting 2048 ciphertexts (chunk=2048)
+[u2b] stream-sweep batch=2048 streams=1: gate PASSED (2048/2048), median warm slice 25082.954 ms, n_batches/thread=1 (~25.082954 s wall)
+[u2b] stream-sweep batch=2048 streams=4: encrypting 2048 ciphertexts (chunk=512)
+[u2b] stream-sweep batch=2048 streams=4: gate PASSED (2048/2048), median warm slice 8071.139 ms, n_batches/thread=1 (~8.071139 s wall)
+[u2b] stream-sweep batch=2048 streams=8: encrypting 2048 ciphertexts (chunk=256)
+[u2b] stream-sweep batch=2048 streams=8: gate PASSED (2048/2048), median warm slice 10621.143 ms, n_batches/thread=1 (~10.621143 s wall)
+[u2b] stream-sweep batch=2048 streams=16: encrypting 2048 ciphertexts (chunk=128)
+[u2b] stream-sweep batch=2048 streams=16: gate PASSED (2048/2048), median warm slice 9920.989 ms, n_batches/thread=1 (~9.920989 s wall)
+[u2b] generating CPU keys (ConfigBuilder::default, plain)
+[u2b] batch=512 single-thread: encrypting 512 ciphertexts
+[u2b] batch=512 single-thread: gate PASSED (512/512 ops verified)
+[u2b] batch=512 single-thread: warm batch 9549.750 ms, n_batches=1 (~9.54975 s)
+[u2b] batch=2048 single-thread: encrypting 2048 ciphertexts
+[u2b] batch=2048 single-thread: gate PASSED (2048/2048 ops verified)
+[u2b] batch=2048 single-thread: warm batch 38588.438 ms, n_batches=1 (~38.588438 s)
+[u2b] vram end=9348 MiB (post-decompress 9320 MiB, after-gpu-phases 9348 MiB); resident check: OK (single 1x decompress)
+[u2b] done in 950.8s
+Traceback (most recent call last):
+  File "<stdin>", line 23, in <module>
+  File "/usr/lib/python3.12/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+           ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 337, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/decoder.py", line 353, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ^^^^^^^^^^^^^^^^^^^^^^
+json.decoder.JSONDecodeError: Expecting ',' delimiter: line 1 column 5531 (char 5530)
