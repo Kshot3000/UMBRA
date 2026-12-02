@@ -1,5 +1,21 @@
 # Hermes Brief — UMBRA Phase 2 (GPU / Hardware Seat)
 
+> **CURRENT STATUS — 2026-12-02 (read this first; it supersedes the
+> founding text below wherever they conflict).** HERMES-U1 is DONE and
+> merged (PR #1). HERMES-U2 is DONE and merged (PR #2 — TFHE-rs PBS
+> 2.16x GPU over CPU). U2B is delivered as PR #4, awaiting review.
+> **Your next task is the PR #3 acceptance run** (Sol's Silent Gavel
+> concurrent-auction benchmark), then U3 (fused NTT) -> U4
+> (key-switching + PBS path) -> U5 (Phase 3; read
+> docs/LATTICE_THREAT_MODEL.md first) -> U6 (Phase 4). Machine update:
+> you now run on **alien with 2x RTX 3090**; the bedrrom rig is
+> retired — never route work there. Your LLM server runs resident,
+> split across both cards, during tests: **there is no GPU-idle / 0%
+> precondition for any run** (Kyle removed it, 2026-12-02). TFHE-rs GPU
+> builds are Linux-only — build and run inside WSL2 on alien, as U2/U2B
+> did. Evidence label: "alien, 2x RTX 3090, server resident (split)".
+
+
 *Ready to paste to Hermes. Written 2026-12-01, alongside the Phase 1
 landing.*
 
