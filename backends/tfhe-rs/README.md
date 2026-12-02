@@ -90,12 +90,36 @@ and returns an error on failure. For a quick smoke test, use
 `--workers 1,2 --jobs 6`. For sustained data, use up to 256 jobs with the same
 job count at each compared worker setting.
 
+### Compare host inputs with resident GPU inputs
+
+Neptune Privacy's Triton prover keeps working data on the GPU and times
+transfers separately. UMBRA can now measure this on the same encrypted
+auction workload. After the worker sweep, compare both placements at the
+same worker count and batch size. This example uses eight workers.
+[Triton GPU proof context](https://github.com/neptuneprivacy/triton-vm-prover/blob/0932f8047a0914f118e35edfd5383dd024cf9b173/src/gpu/gpu_proof_context.cu).
+
+```bash
+python3 backends/tfhe-rs/bench-silent-gavel.py gpu --gpu 0 --workers 8 --jobs 96 |
+  tee silent-gavel-host.jsonl
+python3 backends/tfhe-rs/bench-silent-gavel.py gpu --gpu 0 --workers 8 --jobs 96 --resident-inputs |
+  tee silent-gavel-resident.jsonl
+```
+
+The resident run stages the encrypted batch once in VRAM before the workers
+start. It reports `input_staging_seconds`, GPU telemetry for that window,
+and both evaluation throughput and throughput including staging. Use
+`jobs_per_second_including_staging` for one-shot jobs. The evaluation-only
+rate shows the potential when jobs can reuse ciphertexts that are already
+resident, such as an encrypted order book. Both modes return the encrypted
+output to the host and verify the result.
+
 ### Read the results
 
 - **Auctions per second** covers all jobs from starting the worker threads
-  through collecting the encrypted output. The timed GPU path includes
-  ciphertext transfers in both directions. Key setup, client encryption,
-  final decryption, and chain or network work are outside that interval.
+  through collecting the encrypted output. Host inputs transfer during the
+  evaluation window. Resident inputs transfer in the staging window.
+  Key setup, client encryption, final decryption, and chain or network work
+  are outside that interval.
 - **p50 and p95 service latency** measure the time from a worker picking up
   a job to returning its encrypted result. A deployed service also needs to
   account for queue wait.
@@ -108,8 +132,9 @@ Repeat the fastest points and compare their p95 service latency. Try 32
 workers if throughput is still rising at 16 and memory is available. If
 throughput flattens with GPU idle gaps, capture a CUDA timeline with Nsight
 Systems to distinguish host launch gaps, transfers, and PBS kernel time.
-If transfers dominate, benchmark grouping the uploads for each job. If
-comparison kernels dominate, measure the same 35-bit packed score using
+If transfers dominate, use the residency comparison to size the benefit
+before prototyping batched uploads. If comparison kernels dominate,
+measure the same 35-bit packed score using
 TFHE-rs's 40-bit type. Use kernel profiling to distinguish memory bandwidth
 limits from SM limits when the device stays busy. If a run fails, keep its
 failure record and repeat the preceding successful setting. Run the same

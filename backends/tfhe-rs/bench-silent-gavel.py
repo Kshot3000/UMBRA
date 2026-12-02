@@ -93,7 +93,7 @@ def machine_metadata():
     }
 
 
-def run_point(executable, workers, jobs, machine, gpu_uuid):
+def run_point(executable, workers, jobs, machine, gpu_uuid, resident_inputs):
     samples = []
     stop = threading.Event()
     sampler = None
@@ -106,6 +106,8 @@ def run_point(executable, workers, jobs, machine, gpu_uuid):
         sampler.start()
 
     command = [str(executable), str(workers), str(jobs)]
+    if resident_inputs:
+        command.append("--resident-inputs")
     try:
         result = subprocess.run(command, env=environment, stdout=subprocess.PIPE, text=True)
     finally:
@@ -119,6 +121,7 @@ def run_point(executable, workers, jobs, machine, gpu_uuid):
             "backend": "gpu" if gpu_uuid else "cpu",
             "workers": workers,
             "jobs": jobs,
+            "input_placement": "resident" if resident_inputs else "host",
             "status": "failed",
             "returncode": result.returncode,
             "machine": machine,
@@ -131,6 +134,10 @@ def run_point(executable, workers, jobs, machine, gpu_uuid):
         record["gpu_metrics"] = summarize_gpu(
             samples, record["started_unix_ns"], record["ended_unix_ns"]
         )
+        if resident_inputs:
+            record["gpu_staging_metrics"] = summarize_gpu(
+                samples, record["staging_started_unix_ns"], record["started_unix_ns"]
+            )
     print(json.dumps(record), flush=True)
     return True
 
@@ -141,7 +148,13 @@ def main():
     parser.add_argument("--gpu", default="0", help="nvidia-smi GPU index or UUID")
     parser.add_argument("--workers", help="comma-separated workers per run (1–32)")
     parser.add_argument("--jobs", type=int, default=96, help="encrypted auctions per run")
+    parser.add_argument(
+        "--resident-inputs", action="store_true",
+        help="stage encrypted inputs in VRAM before evaluation (GPU only)",
+    )
     args = parser.parse_args()
+    if args.resident_inputs and args.backend != "gpu":
+        parser.error("--resident-inputs requires the GPU backend")
     worker_list = args.workers or ("1,2,4,8,16" if args.backend == "gpu" else "1")
     try:
         workers = [int(value) for value in worker_list.split(",")]
@@ -178,7 +191,7 @@ def main():
         executable = target / "release" / "umbra-silent-gavel"
         for count in workers:
             print(f"Benchmarking {args.jobs} jobs at {count} workers", file=sys.stderr)
-            if not run_point(executable, count, args.jobs, machine, gpu_uuid):
+            if not run_point(executable, count, args.jobs, machine, gpu_uuid, args.resident_inputs):
                 return 1
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Silent Gavel benchmark failed: {error}", file=sys.stderr)

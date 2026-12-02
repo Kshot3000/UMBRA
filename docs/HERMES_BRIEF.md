@@ -67,6 +67,30 @@ No speedup claim without that same-machine baseline next to it.
   reference's results exactly (the known-answer pattern in
   `umbra-core`'s NTT tests) before any timing number counts.
 
+### External GPU and worker references
+
+- **Neptune Privacy (XNT)** packs same-size transforms into contiguous
+  buffers, distributes chunks across CUDA streams, and records host
+  preparation, upload, kernel, and download times. For U3, use those
+  measurement boundaries and build the butterflies for UMBRA's own
+  negacyclic ring. Triton's Goldilocks arithmetic has a different modulus
+  from UMBRA's current reference modulus of 998244353. The standalone
+  TFHE-rs CUDA benchmark has its own native-modulus bootstrapping path.
+  [Triton NTT batch code](https://github.com/neptuneprivacy/triton-vm-prover/blob/0932f8047a0914f118e35edfd5383dd024cf9b173/triton-vm/twenty-first-local/twenty-first/src/math/ntt/gpu_ntt/operations/core.rs#L492)
+  and [stream scheduling](https://github.com/neptuneprivacy/triton-vm-prover/blob/0932f8047a0914f118e35edfd5383dd024cf9b173/triton-vm/twenty-first-local/twenty-first/src/math/ntt/gpu_ntt/operations/chunked.rs#L45).
+- **Nockchain** reuses device allocations and CUDA events per GPU session
+  and checks the GPU digest against a Rust reference. Its miner separates
+  GPU nonce search from STARK proving. For U3, reuse scratch space per
+  device and record kernel and end-to-end times against the CPU oracle.
+  [CUDA session](https://github.com/nockchain/nockchain/blob/ed1edfcc988d1a6846e4dfdb10eff0fd05295ff4/crates/apps/zk-pow-miner/csrc/v5_cuda.cu#L481)
+  and [miner architecture](https://github.com/nockchain/nockchain/blob/ed1edfcc988d1a6846e4dfdb10eff0fd05295ff4/crates/apps/zk-pow-miner/README.md#place-in-the-system).
+- **Neptune Cash** queues costly proofs by priority and ties worker
+  lifetime to queue ownership. When UMBRA becomes a service, apply those
+  ideas with per-GPU limits on admitted ciphertext bytes and in-flight
+  work. Track queue latency alongside GPU service latency.
+  [Proof queue](https://github.com/Neptune-Crypto/neptune-core/blob/4b239d87fc1ca82955c9351dd77045c89f1972ae/neptune-job-queue/src/queue.rs#L234)
+  and [worker lifetime](https://github.com/Neptune-Crypto/neptune-core/blob/4b239d87fc1ca82955c9351dd77045c89f1972ae/neptune-consensus/src/proof_abstractions/triton_vm_job_queue.rs#L36).
+
 ### Follow-up to HERMES-U2 — Silent Gavel GPU load test
 
 Use the dedicated RTX 3090 and the [Silent Gavel workload and runner](../backends/tfhe-rs/README.md#silent-gavel-gpu-load-test)
@@ -76,6 +100,9 @@ same WSL2 distro. Bring back the best reproducible auctions per second,
 p95 service latency, and sampled GPU activity, power, and VRAM, plus a
 CUDA timeline if throughput plateaus. A TFHE-rs product result and the
 custom `umbra-core` NTT comparison answer different performance questions.
+At the strongest reproducible worker setting, compare host and resident
+ciphertexts to measure whether additional VRAM improves throughput.
+[Input placement experiment](../backends/tfhe-rs/README.md#compare-host-inputs-with-resident-gpu-inputs).
 
 ## Rules for your lane
 

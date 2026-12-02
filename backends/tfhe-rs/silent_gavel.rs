@@ -174,6 +174,33 @@ fn evaluation_key(compressed_key: &CompressedServerKey) -> EvaluationKey {
     compressed_key.decompress()
 }
 
+fn stage_inputs(
+    auctions: &mut [EncryptedAuction],
+    key: &EvaluationKey,
+    resident_inputs: bool,
+) -> Duration {
+    #[cfg(feature = "gpu")]
+    if resident_inputs {
+        let start = Instant::now();
+        set_server_key(key.clone());
+        for auction in auctions {
+            for input in auction
+                .bids
+                .iter_mut()
+                .chain([&mut auction.threshold, &mut auction.no_winner])
+            {
+                input.move_to_device(Device::CudaGpu);
+                assert_eq!(input.current_device(), Device::CudaGpu);
+            }
+        }
+        tfhe::unset_server_key();
+        return start.elapsed();
+    }
+    #[cfg(not(feature = "gpu"))]
+    let _ = (auctions, key, resident_inputs);
+    Duration::ZERO
+}
+
 fn unix_ns() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -185,27 +212,31 @@ fn percentile_ms(sorted: &[Duration], percent: usize) -> f64 {
     sorted[(sorted.len() * percent).div_ceil(100) - 1].as_secs_f64() * 1000.0
 }
 
-fn run(workers: usize, count: usize) {
+fn run(workers: usize, count: usize, resident_inputs: bool) {
     let config = ConfigBuilder::with_custom_parameters(
         V1_8_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     )
     .build();
     let client_key = ClientKey::generate(config);
     let key = evaluation_key(&CompressedServerKey::new(&client_key));
-    let fixtures: Vec<_> = FIXTURES
+    let mut fixtures: Vec<_> = FIXTURES
         .iter()
         .map(|auction| EncryptedAuction::encrypt(auction, &client_key))
         .collect();
+    stage_inputs(&mut fixtures, &key, resident_inputs);
     let checked = evaluate_batch(&fixtures, workers.min(fixtures.len()), &key);
     verify(&checked, fixtures.len(), &client_key);
     drop(checked);
+    drop(fixtures);
 
-    let jobs: Vec<_> = FIXTURES
+    let mut jobs: Vec<_> = FIXTURES
         .iter()
         .cycle()
         .take(count)
         .map(|auction| EncryptedAuction::encrypt(auction, &client_key))
         .collect();
+    let staging_started_ns = unix_ns();
+    let staging = stage_inputs(&mut jobs, &key, resident_inputs);
     let started_ns = unix_ns();
     let start = Instant::now();
     let completed = evaluate_batch(&jobs, workers, &key);
@@ -216,22 +247,29 @@ fn run(workers: usize, count: usize) {
     let mut durations: Vec<_> = completed.iter().map(|job| job.service_time).collect();
     durations.sort_unstable();
     let backend = if cfg!(feature = "gpu") { "gpu" } else { "cpu" };
+    let placement = if resident_inputs { "resident" } else { "host" };
     let seconds = elapsed.as_secs_f64();
     println!(
         concat!(
             r#"{{"workload":"silent-gavel-v1","backend":"{}","tfhe":"1.8.2","#,
             r#""parameters":"V1_8_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128","#,
-            r#""correctness":"passed","workers":{},"jobs":{},"elapsed_seconds":{:.6},"#,
-            r#""jobs_per_second":{:.6},"service_p50_ms":{:.3},"service_p95_ms":{:.3},"#,
-            r#""started_unix_ns":{},"ended_unix_ns":{}}}"#,
+            r#""correctness":"passed","workers":{},"jobs":{},"input_placement":"{}","#,
+            r#""input_staging_seconds":{:.6},"elapsed_seconds":{:.6},"#,
+            r#""jobs_per_second":{:.6},"jobs_per_second_including_staging":{:.6},"#,
+            r#""service_p50_ms":{:.3},"service_p95_ms":{:.3},"#,
+            r#""staging_started_unix_ns":{},"started_unix_ns":{},"ended_unix_ns":{}}}"#,
         ),
         backend,
         workers,
         count,
+        placement,
+        staging.as_secs_f64(),
         seconds,
         count as f64 / seconds,
+        count as f64 / (elapsed + staging).as_secs_f64(),
         percentile_ms(&durations, 50),
         percentile_ms(&durations, 95),
+        staging_started_ns,
         started_ns,
         ended_ns,
     );
@@ -239,16 +277,24 @@ fn run(workers: usize, count: usize) {
 
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if let [workers, jobs] = args.as_slice() {
+    let (counts, resident_inputs) = match args.split_last() {
+        Some((flag, counts)) if flag == "--resident-inputs" => (counts, true),
+        _ => (args.as_slice(), false),
+    };
+    if resident_inputs && !cfg!(feature = "gpu") {
+        eprintln!("--resident-inputs requires the CUDA build");
+        return std::process::ExitCode::from(2);
+    }
+    if let [workers, jobs] = counts {
         if let (Ok(workers), Ok(jobs)) = (workers.parse::<usize>(), jobs.parse::<usize>()) {
             if (1..=MAX_WORKERS).contains(&workers) && (workers..=MAX_JOBS).contains(&jobs) {
-                run(workers, jobs);
+                run(workers, jobs, resident_inputs);
                 return std::process::ExitCode::SUCCESS;
             }
         }
     }
     eprintln!(
-        "Usage: umbra-silent-gavel <workers: 1..={MAX_WORKERS}> <jobs: workers..={MAX_JOBS}>"
+        "Usage: umbra-silent-gavel <workers: 1..={MAX_WORKERS}> <jobs: workers..={MAX_JOBS}> [--resident-inputs]"
     );
     std::process::ExitCode::from(2)
 }

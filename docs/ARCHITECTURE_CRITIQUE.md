@@ -120,40 +120,43 @@ more than one party must cooperate to decrypt, three problems appear:
   GPU network does not get that assumption for free; §5 is the other
   half of this problem.
 
-## 5. Verifiable execution: the blueprint overpromises — here is the honest v1
+## 5. Verifiable execution
 
-The blueprint asks for "a succinct ZK proof of correct FHE evaluation"
-that Midnight verifies. Stated plainly: **proving an entire PBS-heavy
-FHE evaluation inside a ZK circuit is research-hard and nowhere near
-practical today.** The prover would have to arithmetise NTTs, gadget
-decompositions, and bootstrapping-key usage — the proof would cost
-orders of magnitude more than the evaluation it certifies, on the same
-GPU hardware we're trying to make the evaluation cheap on. No Phase of
-this roadmap should promise it.
+Proving FHE execution adds a distinct cost for tracing and verifying
+bootstrapping. HasteBoots demonstrated batch proofs for 16 TFHE operations
+in under a minute in its published experiment. Its artifact implements
+its own traced bootstrapping with explicit parameter sets. UMBRA's
+TFHE-rs CUDA path and Midnight verification each need a compatibility
+and cost study before this becomes a release plan.
+[USENIX paper](https://www.usenix.org/conference/usenixsecurity26/presentation/liu-fengrun)
+and [HasteBoots artifact](https://github.com/f7ed/HasteBoots).
 
-Honest v1 substitutes, in increasing strength:
+The bridge can use these levels of evidence:
 
 1. **Attestation + commitment binding (v1).** The worker posts the
    output ciphertext commitment and signs (job id, input commitments,
-   output commitment, backend/parameter-set id). This proves *who
-   claims to have done what on which inputs* — accountability, not
-   correctness. This is what `umbra-midnight`'s `SettleResponse`
-   models, and it is labelled as unverified there.
+   output commitment, backend/parameter-set id). A valid signature
+   authenticates the worker's claim. `SettleResponse` currently models
+   the commitment and an unverified attestation field.
 2. **Spot-check / optimistic re-execution (v1.5).** A fraction of jobs
    are deterministically re-executed by an independent worker (or
    challenged after the fact, fraud-proof style, with the job's inputs
-   committed in advance). Wrong results are caught probabilistically
-   and the cheater is slashed / excluded. This works because FHE
-   evaluation is deterministic given the same keys and inputs.
+   committed in advance). Byte-for-byte output checks require a pinned
+   implementation with measured reproducibility across the eligible
+   workers. Alternate ciphertext encodings of the same plaintext result
+   require a verification relation that checks equivalence.
 3. **ZK proofs at the edges (already Midnight's job).** Input validity
    ("this ciphertext encrypts a bid in range") and selective disclosure
-   are small statements ZK can actually prove — and they are exactly
-   what Midnight's Compact + ZK stack is for. Keep ZK where it is
-   strong; do not ask it to swallow the FHE evaluation whole.
+   need explicit circuits. An input-validity proof must bind the amount
+   and slot encoded in the ciphertext to the admitted job's input commitment.
 
-Longer term, proof systems over lattice operations are an active
-research area; UMBRA's crypto-agility traits (§6) are how we adopt one
-if it matures, without pretending it exists now.
+Nockchain's AI-PoW verifier supplies setup and reconstructs the expected
+statement independently of the worker. Apply that boundary to UMBRA by
+binding each result to the network, contract, job revision, operation,
+parameter set, evaluation key, and ordered input commitments. A future
+proof verifier would use that job definition to select the accepted
+verification relation.
+[Nockchain verifier design](https://github.com/nockchain/nockchain/blob/ed1edfcc988d1a6846e4dfdb10eff0fd05295ff4/crates/lib/ai-pow-zk/README.md#maintained-invariants).
 
 ## 6. Crypto-agility: necessary, and easy to do badly
 
