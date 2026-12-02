@@ -154,6 +154,54 @@ extern "C" int umbra_cuda_device_count() {
     return count;
 }
 
+// Kernel-only timing: buffers are allocated and filled ONCE, then the
+// fused kernel is launched `reps` times back-to-back; cudaEvents measure
+// the launch loop. Returns microseconds per launch, or -1.0 on error.
+// This separates the kernel's own cost from the per-call path
+// (allocation + transfers + synchronisation) measured by
+// umbra_cuda_poly_mul — the U3 evidence reports both, labelled.
+extern "C" double umbra_cuda_kernel_only_us(const uint32_t* a, const uint32_t* b,
+                                            uint32_t n, uint32_t q,
+                                            uint32_t omega, uint32_t omega_inv,
+                                            uint32_t psi, uint32_t psi_inv,
+                                            uint32_t n_inv, int reps) {
+    if (n != 1024 && n != 2048 && n != 4096) return -1.0;
+    const size_t bytes = static_cast<size_t>(n) * sizeof(uint32_t);
+    uint32_t *da = nullptr, *db = nullptr, *dout = nullptr;
+    cudaEvent_t start = nullptr, stop = nullptr;
+    double result = -1.0;
+    if (cudaMalloc(&da, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&db, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&dout, bytes) != cudaSuccess) goto done;
+    if (cudaMemcpy(da, a, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    if (cudaMemcpy(db, b, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    // One warm launch so module load / first-touch costs stay out.
+    fused_negacyclic_mul_kernel<<<1, kThreads>>>(da, db, dout, n, q, omega,
+                                                 omega_inv, psi, psi_inv, n_inv);
+    if (cudaDeviceSynchronize() != cudaSuccess) goto done;
+    if (cudaEventCreate(&start) != cudaSuccess) goto done;
+    if (cudaEventCreate(&stop) != cudaSuccess) goto done;
+    if (cudaEventRecord(start) != cudaSuccess) goto done;
+    for (int i = 0; i < reps; ++i) {
+        fused_negacyclic_mul_kernel<<<1, kThreads>>>(da, db, dout, n, q, omega,
+                                                     omega_inv, psi, psi_inv, n_inv);
+    }
+    if (cudaEventRecord(stop) != cudaSuccess) goto done;
+    if (cudaEventSynchronize(stop) != cudaSuccess) goto done;
+    {
+        float ms = 0.0f;
+        if (cudaEventElapsedTime(&ms, start, stop) != cudaSuccess) goto done;
+        result = static_cast<double>(ms) * 1000.0 / static_cast<double>(reps);
+    }
+done:
+    if (start) cudaEventDestroy(start);
+    if (stop) cudaEventDestroy(stop);
+    if (da) cudaFree(da);
+    if (db) cudaFree(db);
+    if (dout) cudaFree(dout);
+    return result;
+}
+
 // Returns 0 on success, nonzero on any CUDA error. All transfers for one
 // product happen inside this call (v1: nothing stays resident between
 // calls — reported as a finding in the U3 evidence, not hidden).

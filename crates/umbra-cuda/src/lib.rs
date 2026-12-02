@@ -34,6 +34,19 @@ mod ffi {
     extern "C" {
         pub fn umbra_cuda_device_count() -> c_int;
         #[allow(clippy::too_many_arguments)]
+        pub fn umbra_cuda_kernel_only_us(
+            a: *const u32,
+            b: *const u32,
+            n: u32,
+            q: u32,
+            omega: u32,
+            omega_inv: u32,
+            psi: u32,
+            psi_inv: u32,
+            n_inv: u32,
+            reps: c_int,
+        ) -> f64;
+        #[allow(clippy::too_many_arguments)]
         pub fn umbra_cuda_poly_mul(
             a: *const u32,
             b: *const u32,
@@ -106,36 +119,7 @@ pub fn cuda_poly_mul(params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Result<P
     }
     #[cfg(feature = "cuda")]
     {
-        if !cuda_available() {
-            return Err(CudaError::NoDevice);
-        }
-        let q = params.q();
-        let concrete = RlweParams {
-            n,
-            q,
-            primitive_root: params.primitive_root(),
-            sigma: params.sigma(),
-        };
-        let psi = negacyclic_twist_root(&concrete);
-        let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
-        let scalars = [
-            omega,
-            invmod(omega, q),
-            psi,
-            invmod(psi, q),
-            invmod(n as u64, q),
-        ];
-        let to_u32 = |p: &Poly| -> Vec<u32> {
-            p.as_slice()
-                .iter()
-                .map(|&x| {
-                    debug_assert!(x < q, "coefficient outside Z_q");
-                    x as u32
-                })
-                .collect()
-        };
-        let av = to_u32(a);
-        let bv = to_u32(b);
+        let (av, bv, scalars, q32) = prep(params, a, b)?;
         let mut out = vec![0u32; n];
         // SAFETY: all three buffers have length n; the FFI writes exactly
         // n u32s to `out` and reads n from each input.
@@ -145,18 +129,105 @@ pub fn cuda_poly_mul(params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Result<P
                 bv.as_ptr(),
                 out.as_mut_ptr(),
                 n as u32,
-                q as u32,
-                scalars[0] as u32,
-                scalars[1] as u32,
-                scalars[2] as u32,
-                scalars[3] as u32,
-                scalars[4] as u32,
+                q32,
+                scalars[0],
+                scalars[1],
+                scalars[2],
+                scalars[3],
+                scalars[4],
             )
         };
         if rc != 0 {
             return Err(CudaError::KernelFailed(rc));
         }
-        Ok(Poly::new(out.iter().map(|&x| x as u64).collect(), q))
+        Ok(Poly::new(out.iter().map(|&x| x as u64).collect(), params.q()))
+    }
+}
+
+/// Shared FFI preparation: device-order scalar roots (derived with
+/// umbra-core's own modarith, so conventions have one source of truth)
+/// and the u32 coefficient buffers.
+#[cfg(feature = "cuda")]
+fn prep(
+    params: &dyn LatticeParams,
+    a: &Poly,
+    b: &Poly,
+) -> Result<(Vec<u32>, Vec<u32>, [u32; 5], u32), CudaError> {
+    if !cuda_available() {
+        return Err(CudaError::NoDevice);
+    }
+    let n = params.n();
+    let q = params.q();
+    let concrete = RlweParams {
+        n,
+        q,
+        primitive_root: params.primitive_root(),
+        sigma: params.sigma(),
+    };
+    let psi = negacyclic_twist_root(&concrete);
+    let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
+    let scalars = [
+        omega as u32,
+        invmod(omega, q) as u32,
+        psi as u32,
+        invmod(psi, q) as u32,
+        invmod(n as u64, q) as u32,
+    ];
+    let to_u32 = |p: &Poly| -> Vec<u32> {
+        p.as_slice()
+            .iter()
+            .map(|&x| {
+                debug_assert!(x < q, "coefficient outside Z_q");
+                x as u32
+            })
+            .collect()
+    };
+    Ok((to_u32(a), to_u32(b), scalars, q as u32))
+}
+
+/// Microseconds per fused-kernel launch with buffers resident on the
+/// device (allocated and filled once, kernel launched back-to-back).
+/// This isolates the kernel's own cost from the per-call path
+/// (allocation + transfers + sync) that [`cuda_poly_mul`] pays; the U3
+/// evidence reports both figures, labelled.
+pub fn cuda_kernel_only_us(
+    params: &dyn LatticeParams,
+    a: &Poly,
+    b: &Poly,
+    reps: usize,
+) -> Result<f64, CudaError> {
+    let n = params.n();
+    if !matches!(n, 1024 | 2048 | 4096) || a.len() != n || b.len() != n {
+        return Err(CudaError::UnsupportedSize);
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (a, b, reps);
+        Err(CudaError::FeatureOff)
+    }
+    #[cfg(feature = "cuda")]
+    {
+        let (av, bv, scalars, q) = prep(params, a, b)?;
+        // SAFETY: both buffers have length n; the FFI reads n u32s from
+        // each and writes only to its own device allocations.
+        let us = unsafe {
+            ffi::umbra_cuda_kernel_only_us(
+                av.as_ptr(),
+                bv.as_ptr(),
+                n as u32,
+                q,
+                scalars[0],
+                scalars[1],
+                scalars[2],
+                scalars[3],
+                scalars[4],
+                reps as std::os::raw::c_int,
+            )
+        };
+        if us < 0.0 {
+            return Err(CudaError::KernelFailed(-1));
+        }
+        Ok(us)
     }
 }
 

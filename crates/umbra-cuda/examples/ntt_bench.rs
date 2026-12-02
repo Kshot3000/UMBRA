@@ -10,7 +10,7 @@
 use std::time::Instant;
 
 use umbra_core::{CpuNtt, NttBackend, Poly, RlweParams, Rng};
-use umbra_cuda::{cuda_available, cuda_poly_mul, CudaBackend};
+use umbra_cuda::{cuda_available, cuda_kernel_only_us, cuda_poly_mul, CudaBackend};
 
 fn random_poly(rng: &mut Rng, n: usize, q: u64) -> Poly {
     Poly::new((0..n).map(|_| rng.uniform_mod(q)).collect(), q)
@@ -24,8 +24,8 @@ fn median_us(mut samples: Vec<f64>) -> f64 {
 fn main() {
     let gpu = cuda_available();
     println!("cuda_available = {gpu} (backend name: {})", CudaBackend::default().name());
-    println!("| N | CPU mul median (us) | GPU mul median (us) | speedup |");
-    println!("|---:|---:|---:|---:|");
+    println!("| N | CPU mul median (us) | GPU per-call median (us) | per-call speedup | GPU kernel-only (us) | kernel-only speedup |");
+    println!("|---:|---:|---:|---:|---:|---:|");
 
     for n in [1024usize, 2048, 4096] {
         let params = RlweParams::new(n);
@@ -64,9 +64,14 @@ fn main() {
                 gpu_samples.push(t.elapsed().as_secs_f64() * 1e6);
             }
             let gpu_med = median_us(gpu_samples);
-            println!("| {n} | {cpu_med:.1} | {gpu_med:.1} | {:.2}x |", cpu_med / gpu_med);
+            let kernel_us = cuda_kernel_only_us(&params, &a, &b, 200).expect("kernel-only timing failed");
+            println!(
+                "| {n} | {cpu_med:.1} | {gpu_med:.1} | {:.2}x | {kernel_us:.1} | {:.2}x |",
+                cpu_med / gpu_med,
+                cpu_med / kernel_us
+            );
         } else {
-            println!("| {n} | {cpu_med:.1} | (no device) | - |");
+            println!("| {n} | {cpu_med:.1} | (no device) | - | - | - |");
         }
     }
     println!(
