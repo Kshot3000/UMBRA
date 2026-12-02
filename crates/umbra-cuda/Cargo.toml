@@ -3,7 +3,13 @@ name = "umbra-cuda"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "UMBRA CUDA backend seam. Phase 1: trait placeholder and backend selection ONLY - no CUDA kernels exist yet."
+description = "UMBRA CUDA backend. U3: fused negacyclic NTT kernel behind the NttBackend trait (feature `cuda`); without the feature or a device, an honest CPU-delegating fallback."
+
+[features]
+# Compiles kernels/fused_ntt.cu with nvcc (build.rs) and enables the real
+# device probe + kernel path. Off by default so CPU-only machines and CI
+# build and test the workspace unchanged.
+cuda = []
 
 [dependencies]
 umbra-core = { path = "../umbra-core" }
