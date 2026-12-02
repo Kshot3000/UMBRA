@@ -1,4 +1,4 @@
-include!("../common.rs");
+include!("../../common.rs");
 
 fn main() {
     run();

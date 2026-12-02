@@ -5,8 +5,13 @@ name = "umbra-eval-tfhe-gpu"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = ["gpu"]
+gpu = ["tfhe/gpu"]
+
 [dependencies]
-tfhe = { version = "1.8.2", features = ["gpu"] }
+tfhe = { version = "1.8.2", features = ["boolean", "integer"] }
+bincode = "1"
 
 [profile.release]
 opt-level = 3

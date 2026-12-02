@@ -121,13 +121,20 @@ fn is_gpu() -> bool {
 pub fn run() {
     let gpu = is_gpu();
 
-    // Crypto params: ConfigBuilder::default() is GPU-specific when the "gpu"
-    // feature is active, default CPU params otherwise (per TFHE-rs docs).
-    let config = ConfigBuilder::default().build();
+    // Crypto params: ConfigBuilder::default() in both variants (identical
+    // params => fair CPU-vs-GPU comparison); the GPU variant adds a dedicated
+    // OPRF key, mirroring the upstream GPU quickstart setup.
+    let config = if gpu {
+        ConfigBuilder::default().use_dedicated_oprf_key(true).build()
+    } else {
+        ConfigBuilder::default().build()
+    };
     let ck = ClientKey::generate(config);
-    let ck_bytes = ck.size();
+    // Key sizes: bincode wire size (ClientKey / CompressedServerKey both
+    // implement serde::Serialize in tfhe 1.8.2).
+    let ck_bytes = bincode::serialize(&ck).expect("serialize client key").len();
     let csk = CompressedServerKey::new(&ck);
-    let csk_bytes = csk.size();
+    let csk_bytes = bincode::serialize(&csk).expect("serialize compressed server key").len();
 
     let vram_at_start = vram_used_mib();
     let gpu_key_vram_delta: Option<u64> = if gpu {
@@ -149,16 +156,17 @@ pub fn run() {
     let b = FheBool::encrypt(false, &ck);
     let x = FheUint8::encrypt(27u8, &ck);
     let y = FheUint8::encrypt(3u8, &ck);
-    let fhebool_bytes = a.size();
-    let fheuint8_bytes = x.size();
+    // Ciphertext sizes: in-memory size (no stable serde wire format in 1.8.2).
+    let fhebool_bytes = std::mem::size_of_val(&a);
+    let fheuint8_bytes = std::mem::size_of_val(&x);
 
     // ---- correctness gates BEFORE any timing --------------------------------
     // xor(true,false)=true; 27+3=30; 27*3=81.
-    let c_xor = a.xor(&b);
+    let c_xor = a.clone() ^ b.clone();
     let ok_xor = c_xor.decrypt(&ck) == true;
-    let c_add = x + y;
+    let c_add = x.clone() + y.clone();
     let ok_add = c_add.decrypt(&ck) == 30u8;
-    let c_mul = x * y;
+    let c_mul = x.clone() * y.clone();
     let ok_mul = c_mul.decrypt(&ck) == 81u8;
     if !(ok_xor && ok_add && ok_mul) {
         eprintln!(
@@ -174,22 +182,25 @@ pub fn run() {
     // ---- timed loops ----------------------------------------------------------
     let mut sampler = if gpu { Some(PeakSampler::start()) } else { None };
 
-    let n1 = estimate(&mut || a.xor(&b));
-    let xor_stats = measure(n1, &mut || a.xor(&b));
+    // Timed loops: each iteration operates on clones of the base ciphertexts
+    // (operators take operands by value); clone cost is constant and negligible
+    // vs. the PBS-backed op being measured.
+    let n1 = estimate(&mut || a.clone() ^ b.clone());
+    let xor_stats = measure(n1, &mut || a.clone() ^ b.clone());
 
-    let n2 = estimate(&mut || x + y);
-    let add_stats = measure(n2, &mut || x + y);
+    let n2 = estimate(&mut || x.clone() + y.clone());
+    let add_stats = measure(n2, &mut || x.clone() + y.clone());
 
-    let n3 = estimate(&mut || x * y);
-    let mul_stats = measure(n3, &mut || x * y);
+    let n3 = estimate(&mut || x.clone() * y.clone());
+    let mul_stats = measure(n3, &mut || x.clone() * y.clone());
 
     let peak = sampler.map(|s| s.stop());
 
     let variant = if gpu { "gpu" } else { "cpu" };
     let params = if gpu {
-        "ConfigBuilder::default() under tfhe feature 'gpu' (GPU-specific parameters)"
+        "tfhe 1.8.2 ConfigBuilder::default() + use_dedicated_oprf_key(true), CudaServerKey on GPU"
     } else {
-        "ConfigBuilder::default() (default CPU parameters)"
+        "tfhe 1.8.2 ConfigBuilder::default(), CPU server key"
     };
 
     let out = format!(
