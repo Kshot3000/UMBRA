@@ -1,0 +1,45 @@
+==== UMBRA U2 CPU RUN - rig/bedrrom - 2026-12-02 
+---- nvidia-smi pre-check 
+Tue Dec  1 21:32:38 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 621.40                 KMD Version: 621.40        CUDA UMD Version: 13.5     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                  Driver-Model | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 3090      WDDM  |   00000000:01:00.0  On |                  N/A |
+|  0%   36C    P8             19W /  280W |     571MiB /  24576MiB |      2%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|    0   N/A  N/A            1524    C+G   C:\Windows\System32\dwm.exe           N/A      |
+|    0   N/A  N/A            1924    C+G   ...em32\ApplicationFrameHost.exe      N/A      |
+|    0   N/A  N/A            3700    C+G   ....0.4370.33\msedgewebview2.exe      N/A      |
+|    0   N/A  N/A            4816    C+G   ...t\Edge\Application\msedge.exe      N/A      |
+|    0   N/A  N/A            5028    C+G   C:\Windows\explorer.exe               N/A      |
+|    0   N/A  N/A            6392    C+G   ...xyewy\ShellExperienceHost.exe      N/A      |
+|    0   N/A  N/A            7212    C+G   ...indows\System32\ShellHost.exe      N/A      |
+|    0   N/A  N/A            7272    C+G   ...y\StartMenuExperienceHost.exe      N/A      |
+|    0   N/A  N/A            7360    C+G   ..._cw5n1h2txyewy\SearchHost.exe      N/A      |
+|    0   N/A  N/A            7528    C+G   ...2txyewy\CrossDeviceResume.exe      N/A      |
+|    0   N/A  N/A            7688    C+G   ...89c\GPUQuery_External_x64.exe      N/A      |
+|    0   N/A  N/A            8344    C+G   ...cw5n1h2txyewy\WidgetBoard.exe      N/A      |
+|    0   N/A  N/A           10120    C+G   ....0.4370.33\msedgewebview2.exe      N/A      |
+|    0   N/A  N/A           13168    C+G   ...ntrolPanel\SystemSettings.exe      N/A      |
+|    0   N/A  N/A           14796    C+G   ...8bbwe\PhoneExperienceHost.exe      N/A      |
++-----------------------------------------------------------------------------------------+
+---- run start 
+
+hermes@BEDRROM C:\Users\hermes\UMBRA\backends\tfhe-rs\cpu>echo START 2026-12-01T21:32:39   & target\release\umbra-eval-tfhe-cpu.exe   & echo EXITCODE 0   & for /F %t in ('powershell -NoProfile -Command Get-Date -Format s') do echo END 2026-12-01T21:32:39 
+START 2026-12-01T21:32:39 
+{"backend":"tfhe-rs","variant":"cpu","tfhe_version":"1.8.2","params":"tfhe 1.8.2 ConfigBuilder::default(), CPU server key","correctness":"passed","ops":{"fhebool_xor":{"iters":318,"mean_us":25657.764,"p50_us":25104.000,"p95_us":26845.000},"fheuint8_add":{"iters":99,"mean_us":79600.596,"p50_us":80253.000,"p95_us":81226.000},"fheuint8_mul":{"iters":50,"mean_us":193134.080,"p50_us":185642.000,"p95_us":224437.000}},"keys":{"client_key_bytes":31268,"compressed_server_key_bytes":60227968,"gpu_key_vram_delta_mib":null},"ciphertexts":{"fhebool_bytes":160,"fheuint8_bytes":88},"vram":{"used_at_start_mib":571,"peak_used_mib":null}}
+EXITCODE 0 
+
+hermes@BEDRROM C:\Users\hermes\UMBRA\backends\tfhe-rs\cpu>echo END 2026-12-01T21:33:12 
+END 2026-12-01T21:33:12
