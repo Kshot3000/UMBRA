@@ -1,6 +1,6 @@
-# UMBRA Eclipse Console — review 3/5
+# UMBRA Eclipse Console — review 4/5
 
-Available screens: compute, evidence, network, overview, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
+Available screens: compute, evidence, jobs, network, overview, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
 
 # UMBRA Eclipse Console · Windows desktop
 
