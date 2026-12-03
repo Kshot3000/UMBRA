@@ -46,7 +46,7 @@
 
   /* Benchmark lab. All values are a frozen evidence snapshot, not online telemetry. */
   let current = 'auction';
-  const selection = {auction:3, fhe:2, ntt:2, batch:5};
+  const selection = {auction:3, fhe:2, ntt:2, batch:5, streams:1};
   const tabs = $$('.bench-tabs [role="tab"]');
   const content = $('#bench-content'); const detail = $('#bench-detail');
   function table(headers, rows, label) {
@@ -94,9 +94,16 @@
     detail.innerHTML=`<div id="record-detail" aria-live="polite">${record('Batch '+row.batch,[[fmt(row.gpu1024),'N=1024 products/s'],[fmt(row.gpu4096),'N=4096 products/s'],[row.us1024.toFixed(1)+' µs','N=1024 / product¹'],[row.us4096.toFixed(1)+' µs','N=4096 / product¹']])}</div><p class="selected-detail-text">¹ Batch time divided by product count; not single-product latency. No PBS or whole-application speedup is claimed.</p><details class="table-details"><summary>View all 12 batched kernel measurements</summary>${table(['N','Batch','GPU µs/product¹','GPU products/s','CPU products/s','Throughput multiple'],rows,'Recorded batched fused NTT throughput')}<p class="details-extra">The N=1024 CPU reference was slower in the batch-probe session than in U3. Kernel throughput is the reliable headline; relative speed depends on the baseline. The batch probe is not a full external product or PBS evaluation.</p></details>`;
     $('#bench-note').textContent=exp.note;
   }
+  function chartStreams() {
+    const exp = experiments.streams; const i = selection.streams; const row = exp.rows[i];
+    const cpu = exp.cpuRows.find(r=>r.batch===row.batch);
+    content.innerHTML = `<div class="chart-area"><p class="mono muted">TFHE-rs PBS · BATCHED THROUGHPUT</p><h3>Streams saturate at four</h3><p class="chart-sub">FheBool XOR with a resident server key on the bedrrom RTX 3090. Batching alone left per-op cost flat; concurrency is the lever. Select a configuration for the measured record.</p>${comparisonPlot(exp,[{key:'ops',cls:'gpu',label:'GPU ops/s',format:v=>v.toFixed(1)}],280,i,'GPU PBS operations per second by batch and stream count')}</div>`+insight('SATURATION POINT','255.963','ops/s','4 streams, batch 512','One stream sat at ~80 ops/s at any batch size. Four streams reached 255.963 ops/s at 100% GPU utilization — 4.85× the paired CPU row. Eight and sixteen streams went backwards.',exp.source,'Read U2B evidence (§5.1)');
+    detail.innerHTML = `<div id="record-detail" aria-live="polite">${record(row.label, [[row.ops.toFixed(3),'GPU ops/s'],[row.msop.toFixed(2)+' ms','Per-op mean'],[fmt(row.peak)+' MiB','Peak VRAM'],[row.util+'%','GPU util max']])}</div><p class="selected-detail-text">Selected row vs paired CPU (${cpu.ops} ops/s, single thread): ${(row.ops/cpu.ops).toFixed(2)}× throughput.</p><details class="table-details"><summary>View full recorded stream sweep</summary>${table(['Configuration','Batch','Streams','GPU ops/s','ms/op','Peak VRAM (MiB)','GPU util max'],exp.rows.map(r=>[r.label,r.batch,r.streams,r.ops.toFixed(3),r.msop.toFixed(4),fmt(r.peak),r.util+'%']),'Batched PBS stream sweep measurements')}${table(['CPU batch','CPU ops/s','CPU ms/op'],exp.cpuRows.map(r=>[r.batch,r.ops.toFixed(3),r.msop.toFixed(4)]),'CPU comparison rows')}<p class="details-extra">The 16-stream resident key footprint was 8,767 MiB; the whole sweep peaked at 9,476 MiB (38.6% of the card). Key decompressed exactly once in 2.583 s.</p></details>`;
+    $('#bench-note').textContent = exp.note;
+  }
   function renderBench(preserveDetails = false) {
     const previousOpen = preserveDetails && $('.table-details', detail)?.open;
-    if (current === 'auction') chartAuction(); else if (current === 'fhe') chartFhe(); else if (current === 'ntt') chartNtt(); else chartBatch();
+    if (current === 'auction') chartAuction(); else if (current === 'fhe') chartFhe(); else if (current === 'ntt') chartNtt(); else if (current === 'streams') chartStreams(); else chartBatch();
     if (previousOpen) $('.table-details', detail).open = true;
   }
   function chooseTab(name, focus = false) {

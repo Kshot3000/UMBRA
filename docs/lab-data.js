@@ -34,6 +34,26 @@
       headers: ['Operation','CPU mean (µs)','GPU mean (µs)','CPU p95 (µs)','GPU p95 (µs)','CPU/GPU speedup'], fields: ['op','cpu','gpu','cpuP95','gpuP95','speed'],
       note: 'Standalone TFHE-rs 1.8.2 on the same bedrrom machine (RTX 3090, i5-9400F): GPU under WSL2/CUDA 13.0.88; CPU under native Windows MSVC. CPU and GPU default backend configurations differ as documented. Correctness gates passed; not a measurement of UMBRA custom PBS or a guarantee for other devices.'
     },
+    streams: {
+      file: 'umbra-pbs-streams-2026-12-02.csv', source: base + 'hermes-u2.md',
+      title: 'Batched PBS throughput (FheBool XOR)', unit: 'ops/s',
+      rows: [
+        {label: '512 · 1 stream', batch: 512, streams: 1, ops: 80.369, msop: 12.4426, peak: 9356, util: 94},
+        {label: '512 · 4 streams', batch: 512, streams: 4, ops: 255.963, msop: 3.9068, peak: 9362, util: 100},
+        {label: '512 · 8 streams', batch: 512, streams: 8, ops: 222.505, msop: 4.4943, peak: 9368, util: 100},
+        {label: '512 · 16 streams', batch: 512, streams: 16, ops: 224.661, msop: 4.4511, peak: 9412, util: 99},
+        {label: '2048 · 1 stream', batch: 2048, streams: 1, ops: 81.742, msop: 12.2336, peak: 9476, util: 94},
+        {label: '2048 · 4 streams', batch: 2048, streams: 4, ops: 234.819, msop: 4.2586, peak: 9476, util: 100},
+        {label: '2048 · 8 streams', batch: 2048, streams: 8, ops: 190.404, msop: 5.2520, peak: 9476, util: 99},
+        {label: '2048 · 16 streams', batch: 2048, streams: 16, ops: 214.477, msop: 4.6625, peak: 9476, util: 99}
+      ],
+      cpuRows: [
+        {batch: 512, ops: 52.829, msop: 18.9291},
+        {batch: 2048, ops: 53.044, msop: 18.8521}
+      ],
+      headers: ['Configuration','Batch','Streams','GPU ops/s','ms/op','Peak VRAM (MiB)','GPU util max (%)'], fields: ['label','batch','streams','ops','msop','peak','util'],
+      note: 'U2B addendum (HERMES-U2 evidence §5.1): TFHE-rs 1.8.2 FheBool XOR on the bedrrom RTX 3090 (WSL2, CUDA 13.0.88), resident 16-stream server key decompressed once in 2.583 s (residency check passed). Every timed config passed a decrypt-and-compare gate first. Batching alone did not amortize per-op cost (single-thread sweep flat at ~12 ms/op, 82–83 ops/s); throughput saturates at 4 streams and declines at 8–16. CPU comparison is single-threaded. Standalone TFHE-rs, not UMBRA custom PBS.'
+    },
     batch: {
       file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'claude-u3-batch.md',
       title: 'Resident batched fused-NTT throughput', unit: 'products/s',
