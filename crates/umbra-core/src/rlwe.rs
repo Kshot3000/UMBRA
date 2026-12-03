@@ -155,6 +155,17 @@ pub fn phase<B: NttBackend>(
     sk: &SecretKey,
     ct: &RlweCiphertext,
 ) -> Poly {
+    // The documented cross-set rejection gate, enforced at the one
+    // choke point every ciphertext read (decrypt, noise_estimate)
+    // flows through. Without it a cross-set read was stopped only
+    // incidentally — a Poly modulus-mismatch panic whose existence
+    // and message depended on the backend's output labelling.
+    assert!(
+        params_match(ct, params),
+        "phase: ciphertext belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+        ct.params_id,
+        params.set_id()
+    );
     let a_s = backend.poly_mul(params, &ct.a, &sk.s);
     ct.b.sub(&a_s)
 }
@@ -254,6 +265,25 @@ mod tests {
         let mut rng = Rng::from_seed(SEED);
         let sk = keygen(&params, &mut rng);
         (params, backend, sk, rng)
+    }
+
+    #[test]
+    #[should_panic(expected = "belongs to parameter set")]
+    fn decrypt_rejects_ciphertext_from_another_set() {
+        // The ciphertext doc promises a cross-set read is rejected by
+        // the params_match gate, "never silently mis-decoded". Before
+        // the gate was enforced at the read entry points, this died
+        // only incidentally inside Poly with a "modulus mismatch"
+        // message — an accident of the coefficient representation,
+        // not the documented rejection.
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, crate::ParamSet::v2());
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xC2055);
+        let sk2 = keygen(&p2, &mut rng);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct2 = encrypt(&p2, &backend, &sk2, &msg, &mut rng);
+        let _ = decrypt(&p1, &backend, &sk2, &ct2);
     }
 
     #[test]

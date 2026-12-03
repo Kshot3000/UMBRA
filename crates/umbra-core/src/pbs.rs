@@ -215,7 +215,32 @@ pub fn blind_rotate<B: NttBackend>(
     let n = params.n();
     let q = params.q();
     assert_eq!(lut.len(), n, "LUT must cover the ring degree");
-    assert_eq!(lwe_ct.a.len(), bsk.plus.len(), "BSK / ciphertext dimension mismatch");
+    assert_eq!(
+        lwe_ct.a.len(),
+        bsk.plus.len(),
+        "BSK / ciphertext dimension mismatch"
+    );
+    assert_eq!(
+        bsk.plus.len(),
+        bsk.minus.len(),
+        "BSK plus/minus dimension mismatch"
+    );
+    // Cross-set gate at this entry point, not lazily inside the
+    // rotation loop: a switched coefficient of 0 skips its CMux step
+    // entirely, so a foreign BSK entry at a skipped index would
+    // never reach the external product's own gate.
+    for (i, rgsw) in bsk.plus.iter().chain(bsk.minus.iter()).enumerate() {
+        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+            for (which, row) in [("z", z), ("w", w)] {
+                assert!(
+                    crate::rlwe::params_match(row, params),
+                    "blind_rotate: BSK entry {i} row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+                    row.params_id,
+                    params.set_id()
+                );
+            }
+        }
+    }
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
 
     // Accumulator: trivial encryption of delta · LUT, pre-rotated by
@@ -303,6 +328,28 @@ mod tests {
     use crate::poly::mul_naive_negacyclic;
 
     const SEED: u64 = 0x00DB_1ADE_0000_0004;
+
+    #[test]
+    #[should_panic(expected = "belongs to parameter set")]
+    fn blind_rotate_rejects_bsk_from_another_set() {
+        // The accumulator is stamped with params' set id by
+        // construction, so the BSK is the cross-set input blind
+        // rotation must reject at its own gate (via the external
+        // product's row check). Before the gate, rejection was
+        // incidental — ct_add's assert on an intermediate.
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, crate::ParamSet::v2());
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xC2055);
+        let gadget = GadgetParams::default();
+        let ring_sk1 = rlwe::keygen(&p1, &mut rng);
+        // Two-entry LWE secret: a two-entry BSK keeps the test small.
+        let lwe_sk = LweSecretKey { s: vec![1, 0] };
+        let bsk1 = bootstrapping_keygen(&p1, &backend, &ring_sk1, &lwe_sk, &gadget, &mut rng);
+        let lwe_ct = LweCiphertext { a: vec![7, 9], b: 3 };
+        let lut = lut_identity(p2.n());
+        let _ = blind_rotate(&p2, &backend, &lwe_ct, &bsk1, &lut);
+    }
 
     #[test]
     fn monomial_mul_matches_naive_product() {
