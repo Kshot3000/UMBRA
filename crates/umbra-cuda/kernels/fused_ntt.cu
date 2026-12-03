@@ -371,3 +371,150 @@ done:
     if (dout) cudaFree(dout);
     return result;
 }
+
+// ---------------------------------------------------------------------------
+// U4R — resident external-product workspace.
+//
+// The per-call and batched paths above allocate three device buffers and
+// upload BOTH product operands on every call. For an external product the
+// second operand is key material: in the batched shape the same RGSW rows
+// are re-uploaded for every ciphertext, and in a blind rotation the whole
+// bootstrapping key (1024 RGSWs at the prototype dimensions) would be
+// re-uploaded product by product. This workspace instead allocates its
+// buffers ONCE, uploads the key material ONCE at create time, and per
+// external product moves only the gadget-digit polynomials host->device
+// (2*levels polys) and the product polynomials device->host
+// (4*levels polys). Allocation count and cumulative H2D/D2H bytes are
+// tracked in the handle so the traffic accounting in the evidence is
+// read from the code's actual transfers, not asserted.
+//
+// Key layout (flat, per RGSW, in external-product pair order):
+//   for each gadget level j: [ w_j.a, w_j.b, z_j.a, z_j.b ]
+// Digit layout (flat, per external product):
+//   [ b_digits[0..levels], a_digits[0..levels] ]
+// Product p = 4*j + r multiplies digit (r < 2 ? b_digits[j] :
+// a_digits[j]) by key poly (4*j + r) of RGSW `rgsw_index`.
+
+namespace {
+
+struct ResidentEp {
+    uint32_t* d_key = nullptr;
+    uint32_t* d_digits = nullptr;
+    uint32_t* d_out = nullptr;
+    uint32_t key_polys = 0;
+    uint32_t digit_polys = 0;
+    uint32_t out_polys = 0;
+    uint32_t levels = 0;
+    uint32_t n = 0;
+    uint32_t q = 0;
+    uint64_t mu = 0;
+    uint32_t omega = 0, omega_inv = 0, psi = 0, psi_inv = 0, n_inv = 0;
+    uint64_t h2d_bytes = 0;
+    uint64_t d2h_bytes = 0;
+    int allocations = 0;
+};
+
+__global__ void fused_ep_resident_kernel(const uint32_t* __restrict__ digits,
+                                         const uint32_t* __restrict__ key,
+                                         uint32_t* __restrict__ out,
+                                         uint32_t rgsw_index, uint32_t levels,
+                                         uint32_t n, uint32_t q, uint64_t mu,
+                                         uint32_t omega, uint32_t omega_inv,
+                                         uint32_t psi, uint32_t psi_inv,
+                                         uint32_t n_inv) {
+    const uint32_t p = blockIdx.x;
+    const uint32_t j = p >> 2;
+    const uint32_t r = p & 3u;
+    const uint32_t digit_idx = (r < 2u) ? j : levels + j;
+    const size_t key_idx = (static_cast<size_t>(rgsw_index) * 4u * levels) +
+                           static_cast<size_t>(4u * j + r);
+    fused_product(digits + static_cast<size_t>(digit_idx) * n,
+                  key + key_idx * n, out + static_cast<size_t>(p) * n, n, q,
+                  mu, omega, omega_inv, psi, psi_inv, n_inv);
+}
+
+}  // namespace
+
+extern "C" void* umbra_cuda_resident_ep_create(
+    const uint32_t* key, uint32_t key_polys, uint32_t digit_polys,
+    uint32_t out_polys, uint32_t levels, uint32_t n, uint32_t q, uint64_t mu,
+    uint32_t omega, uint32_t omega_inv, uint32_t psi, uint32_t psi_inv,
+    uint32_t n_inv) {
+    if (n != 1024 && n != 2048 && n != 4096) return nullptr;
+    if (key_polys == 0 || digit_polys == 0 || out_polys == 0) return nullptr;
+    auto* h = new ResidentEp();
+    h->key_polys = key_polys;
+    h->digit_polys = digit_polys;
+    h->out_polys = out_polys;
+    h->levels = levels;
+    h->n = n;
+    h->q = q;
+    h->mu = mu;
+    h->omega = omega;
+    h->omega_inv = omega_inv;
+    h->psi = psi;
+    h->psi_inv = psi_inv;
+    h->n_inv = n_inv;
+    const size_t key_bytes = static_cast<size_t>(key_polys) * n * sizeof(uint32_t);
+    const size_t digit_bytes = static_cast<size_t>(digit_polys) * n * sizeof(uint32_t);
+    const size_t out_bytes = static_cast<size_t>(out_polys) * n * sizeof(uint32_t);
+    if (cudaMalloc(&h->d_key, key_bytes) != cudaSuccess) goto fail;
+    h->allocations++;
+    if (cudaMalloc(&h->d_digits, digit_bytes) != cudaSuccess) goto fail;
+    h->allocations++;
+    if (cudaMalloc(&h->d_out, out_bytes) != cudaSuccess) goto fail;
+    h->allocations++;
+    if (cudaMemcpy(h->d_key, key, key_bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto fail;
+    h->h2d_bytes += key_bytes;
+    return h;
+fail:
+    if (h->d_key) cudaFree(h->d_key);
+    if (h->d_digits) cudaFree(h->d_digits);
+    if (h->d_out) cudaFree(h->d_out);
+    delete h;
+    return nullptr;
+}
+
+extern "C" int umbra_cuda_resident_ep_run(void* handle, uint32_t rgsw_index,
+                                          const uint32_t* digits,
+                                          uint32_t* out) {
+    auto* h = static_cast<ResidentEp*>(handle);
+    if (h == nullptr) return 1;
+    if (static_cast<uint64_t>(rgsw_index) * 4u * h->levels >= h->key_polys) return 2;
+    const size_t digit_bytes = static_cast<size_t>(h->digit_polys) * h->n * sizeof(uint32_t);
+    const size_t out_bytes = static_cast<size_t>(h->out_polys) * h->n * sizeof(uint32_t);
+    if (cudaMemcpy(h->d_digits, digits, digit_bytes, cudaMemcpyHostToDevice) != cudaSuccess) return 1;
+    h->h2d_bytes += digit_bytes;
+    fused_ep_resident_kernel<<<h->out_polys, kThreads>>>(
+        h->d_digits, h->d_key, h->d_out, rgsw_index, h->levels, h->n, h->q,
+        h->mu, h->omega, h->omega_inv, h->psi, h->psi_inv, h->n_inv);
+    if (cudaGetLastError() != cudaSuccess) return 1;
+    if (cudaDeviceSynchronize() != cudaSuccess) return 1;
+    if (cudaMemcpy(out, h->d_out, out_bytes, cudaMemcpyDeviceToHost) != cudaSuccess) return 1;
+    h->d2h_bytes += out_bytes;
+    return 0;
+}
+
+extern "C" uint64_t umbra_cuda_resident_ep_h2d_bytes(void* handle) {
+    auto* h = static_cast<ResidentEp*>(handle);
+    return h ? h->h2d_bytes : 0;
+}
+
+extern "C" uint64_t umbra_cuda_resident_ep_d2h_bytes(void* handle) {
+    auto* h = static_cast<ResidentEp*>(handle);
+    return h ? h->d2h_bytes : 0;
+}
+
+extern "C" int umbra_cuda_resident_ep_allocations(void* handle) {
+    auto* h = static_cast<ResidentEp*>(handle);
+    return h ? h->allocations : -1;
+}
+
+extern "C" void umbra_cuda_resident_ep_destroy(void* handle) {
+    auto* h = static_cast<ResidentEp*>(handle);
+    if (h == nullptr) return;
+    if (h->d_key) cudaFree(h->d_key);
+    if (h->d_digits) cudaFree(h->d_digits);
+    if (h->d_out) cudaFree(h->d_out);
+    delete h;
+}
