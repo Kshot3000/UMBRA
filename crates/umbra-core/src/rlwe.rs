@@ -90,6 +90,25 @@ fn gaussian_poly(params: &RlweParams, rng: &mut Rng) -> Poly {
     )
 }
 
+/// Encrypt a raw polynomial plaintext: b = a*s + e + plain, with no
+/// delta scaling. This is the primitive RGSW key material is built
+/// from — a switching/bootstrapping key encrypts known *values*
+/// (mu * B^j, mu * s * B^j), not delta-scaled bits. `encrypt_poly` is
+/// this function at plain = delta * m.
+pub fn encrypt_raw_poly<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    sk: &SecretKey,
+    plain: &Poly,
+    rng: &mut Rng,
+) -> RlweCiphertext {
+    let a = random_uniform_poly(params, rng);
+    let e = gaussian_poly(params, rng);
+    let a_s = backend.poly_mul(params, &a, &sk.s);
+    let b = a_s.add(&e).add(plain);
+    RlweCiphertext { a, b }
+}
+
 /// Encrypt a packed message polynomial (raw 0/1 coefficients).
 pub fn encrypt_poly<B: NttBackend>(
     params: &RlweParams,
@@ -98,13 +117,8 @@ pub fn encrypt_poly<B: NttBackend>(
     msg: &Poly,
     rng: &mut Rng,
 ) -> RlweCiphertext {
-    let a = random_uniform_poly(params, rng);
-    let e = gaussian_poly(params, rng);
-    let a_s = backend.poly_mul(params, &a, &sk.s);
-    // b = a*s + e + delta * m
     let delta_m = msg.scalar_mul(params.delta() as i64);
-    let b = a_s.add(&e).add(&delta_m);
-    RlweCiphertext { a, b }
+    encrypt_raw_poly(params, backend, sk, &delta_m, rng)
 }
 
 /// Encrypt message bits using the binary packer.

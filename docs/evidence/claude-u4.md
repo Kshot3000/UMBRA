@@ -68,6 +68,19 @@ no tuning was done after seeing the numbers.
   switch (512) → decrypt == the message's constant bit, 10 trials.
 - Full workspace suite green on alien on the PR head (counts in the PR).
 
-## Step 2 — external product + blind rotation (CPU) — pending
+## Step 2 — external product + blind rotation (CPU) — IN PROGRESS
+
+Branch `claude/u4-external-product`. Step 2a (this increment): the
+RGSW external product + CMUX in `crates/umbra-core/src/rgsw.rs`,
+built on a new `encrypt_raw_poly` primitive in rlwe.rs (raw-value
+encryption, no delta scaling — `encrypt_poly` is now that primitive at
+delta·m, mirroring step 1's LWE refactor). Construction and the noise
+prediction (infinity norm in the low 1e5 range vs the q/4 budget) are
+stated in the module docs before measurement. Gates: external product
+with mu = 1 (identity) and mu = 0 (erase), mu = X^7 rotation landing
+exactly, CMUX selecting both ways, noise inside the predicted band.
+Step 2b follows: the blind-rotation test-vector prototype (identity /
+NOT on one bit through extract → blind rotate → extract → key-switch
+→ decrypt).
 
 ## Step 3 — GPU external product — pending
