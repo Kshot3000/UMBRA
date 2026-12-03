@@ -66,6 +66,21 @@
       headers: ['Shape','µs per external product','External products/s'], fields: ['label','us','rate'],
       note: 'U4 Step 3 + U4R (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes, uploaded once per batch in the batched shapes. The resident row is the U4R resident-key shape (key uploaded once, buffers allocated once; sequential single-key products). U4R also measured the end-to-end GPU bootstrap at 328.2 ms/PBS (resident blind rotation + CPU extract/key-switch) vs the CPU prototype\u2019s ~1.40 s \u2014 replacing Step 3\u2019s ~158 ms derived estimate, which the measured run landed ~2.1\u00d7 slower than.'
     },
+    dual: {
+      file: 'umbra-dual-gpu-silent-gavel-2026-12-03.csv', source: base + 'dual-gpu.md',
+      title: 'Silent Gavel on two RTX 3090s (concurrent)', unit: 'auctions/s',
+      rows: [
+        {label: 'GPU 0 solo · 4 workers', rate: 1.627, speedup: '', eff: ''},
+        {label: 'GPU 1 solo · 4 workers', rate: 1.704, speedup: '', eff: ''},
+        {label: 'GPU 0 solo · 8 workers', rate: 1.728, speedup: '', eff: ''},
+        {label: 'GPU 1 solo · 8 workers', rate: 1.784, speedup: '', eff: ''},
+        {label: 'Dual · 4+4 workers (best pair)', rate: 2.955, speedup: 1.73, eff: 88.7},
+        {label: 'Dual · 4+4 workers (mean of 4 pairs)', rate: 2.499, speedup: 1.47, eff: 75.0},
+        {label: 'Dual · 8+8 workers', rate: 2.327, speedup: 1.30, eff: 66.2}
+      ],
+      headers: ['Configuration', 'Auctions/s (shared clock)', 'Speedup vs faster solo card', 'Scaling efficiency (%)'], fields: ['label', 'rate', 'speedup', 'eff'],
+      note: 'DUAL-1 (docs/evidence/dual-gpu.md): both RTX 3090s in alien running whole Silent Gavel auctions concurrently, each process pinned by GPU UUID with its own disposable key, host inputs, LLM server off. Every rate uses one shared clock — checked jobs divided by the union Unix window — for solo and dual layouts alike (the per-process monotonic rates in the raw JSONL run higher; the Unix windows ran +4.7% to +11.2% longer). Solo: 192 jobs per setting. Dual: 96 auctions per card, a pair counts only when all 192 outputs verify — all 14 records passed. GPU 0 faded across the four 4+4 repeats (best pair 2.955/s, mean 2.499/s); GPU 1 held its solo pace. The same evidence doc also files the historical dual-card NTT batch logs (2,410,901 products/s combined at N=1024, batch 512) — different units, not shown in this view.'
+    },
     batch: {
       file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'u3-batch.md',
       title: 'Resident batched fused-NTT throughput', unit: 'products/s',
