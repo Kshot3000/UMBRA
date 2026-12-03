@@ -134,6 +134,9 @@ const saveResults = () => writeFileSync(resultsPath, JSON.stringify(results, nul
 }
 
 const CompiledTally = CompiledContract.make('UmbraTally', Contract).pipe(
+  // umbra-tally.compact declares no witnesses, but the generated Contract
+  // constructor still requires the witnesses object argument — pass {}.
+  CompiledContract.withWitnesses({}),
   CompiledContract.withCompiledFileAssets(zkConfigPath),
 );
 
@@ -197,12 +200,24 @@ async function main() {
   // so the caller can record the NOT_FUNDED gap precisely.
   const waitForState = (predicate, timeoutMs, label) =>
     new Promise((resolve, reject) => {
+      // The wallet state observable can emit synchronously during
+      // subscribe() when state is already available; guard every
+      // unsubscribe through `settled`/`sub` so an early emission cannot
+      // hit a TDZ on the subscription handle.
+      let sub = null;
+      let settled = false;
+      const finish = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        if (sub) sub.unsubscribe();
+        fn(val);
+      };
       const deadline = setTimeout(() => {
-        sub.unsubscribe();
-        reject(new Error(`${label}: condition not met within ${timeoutMs} ms`));
+        finish(reject, new Error(`${label}: condition not met within ${timeoutMs} ms`));
       }, timeoutMs);
       let lastLog = 0;
-      const sub = wallet.state().subscribe({
+      sub = wallet.state().subscribe({
         next: (s) => {
           const now = Date.now();
           if (now - lastLog > 30_000) {
@@ -214,16 +229,14 @@ async function main() {
             );
           }
           if (predicate(s)) {
-            clearTimeout(deadline);
-            sub.unsubscribe();
-            resolve(s);
+            finish(resolve, s);
           }
         },
         error: (e) => {
-          clearTimeout(deadline);
-          reject(e);
+          finish(reject, e);
         },
       });
+      if (settled && sub) sub.unsubscribe();
     });
 
   try {
