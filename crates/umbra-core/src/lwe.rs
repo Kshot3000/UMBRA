@@ -59,11 +59,11 @@
 //! samples and re-packs results through key switching.
 //!
 //! Key switching proper (LWE under s' -> LWE under a different, usually
-//! smaller secret, via a gadget-decomposed switching key) is **not**
-//! implemented in this slice. It is the documented next step in
-//! docs/ROADMAP.md: extraction landed first because it is provable
-//! against the RLWE layer with no new key material and no new noise
-//! terms to budget.
+//! smaller secret, via a gadget-decomposed switching key) landed in U4
+//! and lives at the bottom of this module: extraction came first
+//! because it is provable against the RLWE layer with no new key
+//! material; switching is the step that introduces a real noise budget,
+//! and its gadget choice is justified — and then measured — there.
 
 use crate::modarith::{addmod, centred, mulmod, negmod, submod};
 use crate::params::{LatticeParams, RlweParams};
@@ -149,20 +149,33 @@ fn inner_phase(a: &[u64], s: &[i64], q: u64) -> u64 {
     acc
 }
 
+/// Encrypt a raw field value: b = <a, s> + e + value (mod q). This is
+/// the primitive key switching is built from — a switching key is a set
+/// of encryptions of known values (s'_i * B^j), not of bits, so it needs
+/// an offset that is not scaled by delta. `lwe_encrypt` is this function
+/// at value = delta * bit.
+pub fn lwe_encrypt_value(
+    params: &LweParams,
+    sk: &LweSecretKey,
+    value: u64,
+    rng: &mut Rng,
+) -> LweCiphertext {
+    assert!(value < params.q, "value must be a field element");
+    let a: Vec<u64> = (0..params.n).map(|_| rng.uniform_mod(params.q)).collect();
+    let e = rng.gaussian(params.sigma);
+    let b = addmod(
+        addmod(inner_phase(&a, &sk.s, params.q), signed_mod(e, params.q), params.q),
+        value,
+        params.q,
+    );
+    LweCiphertext { a, b }
+}
+
 /// Encrypt a single bit.
 pub fn lwe_encrypt(params: &LweParams, sk: &LweSecretKey, bit: u8, rng: &mut Rng) -> LweCiphertext {
     assert!(bit <= 1, "LWE layer encrypts one bit, got {bit}");
-    let a: Vec<u64> = (0..params.n).map(|_| rng.uniform_mod(params.q)).collect();
-    let e = rng.gaussian(params.sigma);
-    let mut b = addmod(
-        inner_phase(&a, &sk.s, params.q),
-        signed_mod(e, params.q),
-        params.q,
-    );
-    if bit == 1 {
-        b = addmod(b, params.delta(), params.q);
-    }
-    LweCiphertext { a, b }
+    let value = if bit == 1 { params.delta() } else { 0 };
+    lwe_encrypt_value(params, sk, value, rng)
 }
 
 /// Phase v = b - <a, s> = e + delta*m (still encoded).
@@ -270,6 +283,155 @@ pub fn constant_bit_poly(params: &RlweParams, bit: u8) -> Poly {
     Poly::new(coeffs, params.q())
 }
 
+// ---------------------------------------------------------------------------
+// Key switching (U4): LWE under one secret -> LWE under another.
+// ---------------------------------------------------------------------------
+
+/// Gadget parameters for key switching: base B and level count l, with
+/// B^l >= q so every field element decomposes exactly.
+///
+/// Default choice (B = 2^10, l = 3), with the arithmetic stated in the
+/// open — noise is the scarce resource in a bootstrapping chain, so the
+/// gadget is chosen for noise first and key size second:
+/// * Coverage: B^l = 2^30 = 1,073,741,824 >= q = 998,244,353. Exact.
+/// * Switch noise: the switched ciphertext's added noise is
+///   sum_{i,j} d_ij * e_ij over n_in * l = 1024 * 3 = 3,072 terms, with
+///   digits d ~ U[0, B) (E[d^2] ~ B^2/3 ~ 3.5e5) and fresh errors
+///   e ~ sigma = 3.2 (variance ~ 10.24). Predicted added-noise standard
+///   deviation: sqrt(3072 * 3.5e5 * 10.24) ~ 1.05e5, against a decoding
+///   budget of q/4 ~ 2.5e8 — about 0.04% of budget per switch.
+/// * The alternative (B = 2^15, l = 2) halves the key but predicts
+///   ~2.7e6 added noise (26x worse). Key size at the chosen point:
+///   3,072 target-dimension ciphertexts ~ 12.6 MB as u64 vectors —
+///   acceptable for a reference implementation.
+/// The U4 evidence doc reports the *measured* noise next to this
+/// prediction; the prediction is a claim the tests check, not a result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GadgetParams {
+    pub base: u64,
+    pub levels: usize,
+}
+
+impl Default for GadgetParams {
+    fn default() -> Self {
+        Self {
+            base: 1024,
+            levels: 3,
+        }
+    }
+}
+
+impl GadgetParams {
+    pub fn new(base: u64, levels: usize, q: u64) -> Self {
+        assert!(base >= 2 && levels >= 1, "gadget needs base >= 2, levels >= 1");
+        let mut cover = 1u128;
+        for _ in 0..levels {
+            cover *= base as u128;
+        }
+        assert!(cover >= q as u128, "B^levels must cover q for exact decomposition");
+        Self { base, levels }
+    }
+}
+
+/// Base-B decomposition of a field element: returns `levels` digits
+/// d_0..d_{l-1}, each < B, with sum_j d_j * B^j == x (exactly, since
+/// x < q <= B^levels).
+pub fn gadget_decompose(x: u64, gadget: &GadgetParams) -> Vec<u64> {
+    let mut digits = Vec::with_capacity(gadget.levels);
+    let mut rest = x;
+    for _ in 0..gadget.levels {
+        digits.push(rest % gadget.base);
+        rest /= gadget.base;
+    }
+    debug_assert_eq!(rest, 0, "decomposition must be exact: B^levels >= q > x");
+    digits
+}
+
+/// A key-switching key: for each source-secret coefficient s'_i and each
+/// gadget level j, an LWE encryption under the *target* secret of the
+/// raw value s'_i * B^j. Entries are indexed [i][j].
+#[derive(Clone, Debug)]
+pub struct KeySwitchKey {
+    pub entries: Vec<Vec<LweCiphertext>>,
+    pub gadget: GadgetParams,
+    /// Dimension of the source secret (length of the input `a` vector).
+    pub n_in: usize,
+    /// Dimension of the target secret (length of the output `a` vector).
+    pub n_out: usize,
+}
+
+/// Generate a key-switching key from `source_sk` to `target_sk`.
+/// The source secret's coefficients are ternary (-1/0/1), so each
+/// encrypted value s'_i * B^j is 0 or +-B^j (mod q).
+pub fn key_switch_keygen(
+    source_sk: &LweSecretKey,
+    target_params: &LweParams,
+    target_sk: &LweSecretKey,
+    gadget: &GadgetParams,
+    rng: &mut Rng,
+) -> KeySwitchKey {
+    let q = target_params.q;
+    let mut power = 1u64;
+    let mut powers = Vec::with_capacity(gadget.levels);
+    for _ in 0..gadget.levels {
+        powers.push(power);
+        power = mulmod(power, gadget.base, q);
+    }
+    let entries = source_sk
+        .s
+        .iter()
+        .map(|&si| {
+            powers
+                .iter()
+                .map(|&bj| {
+                    let value = mulmod(signed_mod(si, q), bj, q);
+                    lwe_encrypt_value(target_params, target_sk, value, rng)
+                })
+                .collect()
+        })
+        .collect();
+    KeySwitchKey {
+        entries,
+        gadget: *gadget,
+        n_in: source_sk.s.len(),
+        n_out: target_params.n,
+    }
+}
+
+/// Switch `ct` (under the source secret) to a ciphertext under the
+/// target secret with the same plaintext and phase, up to the added
+/// switching noise analysed in [`GadgetParams`]:
+///   ct_out = (0, b) - sum_i sum_j d_ij * KSK[i][j],
+/// where d_ij are the gadget digits of a_i. The phase is preserved
+/// because sum_j d_ij * B^j = a_i, so the digit-weighted key material
+/// reconstructs exactly <a, s'> against the target secret.
+pub fn key_switch(
+    target_params: &LweParams,
+    ksk: &KeySwitchKey,
+    ct: &LweCiphertext,
+) -> LweCiphertext {
+    assert_eq!(ct.a.len(), ksk.n_in, "ciphertext dimension != key source dimension");
+    assert_eq!(target_params.n, ksk.n_out, "params dimension != key target dimension");
+    let mut acc = LweCiphertext {
+        a: vec![0u64; ksk.n_out],
+        b: ct.b,
+    };
+    for (i, &ai) in ct.a.iter().enumerate() {
+        if ai == 0 {
+            continue;
+        }
+        let digits = gadget_decompose(ai, &ksk.gadget);
+        for (j, &d) in digits.iter().enumerate() {
+            if d == 0 {
+                continue;
+            }
+            let term = lwe_scalar_mul(target_params, &ksk.entries[i][j], -(d as i64));
+            acc = lwe_add(target_params, &acc, &term);
+        }
+    }
+    acc
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +516,128 @@ mod tests {
             // exactly the RLWE ciphertext's constant-coefficient noise.
             let n_lwe = lwe_noise_estimate(&lwe_params, &lwe_sk, &lwe_ct, msg[0]);
             assert!(n_lwe < rlwe_params.q / 4);
+        }
+    }
+
+    #[test]
+    fn gadget_decompose_reconstructs_exactly() {
+        let gadget = GadgetParams::default();
+        let q = LweParams::Q;
+        let mut rng = Rng::from_seed(SEED ^ 0x6AD6);
+        for _ in 0..200 {
+            let x = rng.uniform_mod(q);
+            let digits = gadget_decompose(x, &gadget);
+            assert_eq!(digits.len(), gadget.levels);
+            let mut back = 0u64;
+            let mut power = 1u64;
+            for &d in &digits {
+                assert!(d < gadget.base, "digit {d} out of range");
+                back = addmod(back, mulmod(d, power, q), q);
+                power = mulmod(power, gadget.base, q);
+            }
+            assert_eq!(back, x, "decomposition must reconstruct x exactly");
+        }
+        // Boundary: q - 1 is the largest value that must decompose.
+        let digits = gadget_decompose(q - 1, &gadget);
+        let mut back = 0u64;
+        let mut power = 1u64;
+        for &d in &digits {
+            back = addmod(back, mulmod(d, power, q), q);
+            power = mulmod(power, gadget.base, q);
+        }
+        assert_eq!(back, q - 1);
+    }
+
+    /// Source (extraction dimension 1024) -> target (512) switch setup.
+    fn switch_setup() -> (LweParams, LweSecretKey, LweParams, LweSecretKey, KeySwitchKey, Rng) {
+        let mut rng = Rng::from_seed(SEED ^ 0x5717);
+        let src_params = LweParams::new(1024);
+        let src_sk = lwe_keygen(&src_params, &mut rng);
+        let tgt_params = LweParams::new(512);
+        let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
+        let ksk = key_switch_keygen(&src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
+        (src_params, src_sk, tgt_params, tgt_sk, ksk, rng)
+    }
+
+    #[test]
+    fn key_switch_roundtrip_1024_to_512() {
+        let (src_params, src_sk, tgt_params, tgt_sk, ksk, mut rng) = switch_setup();
+        assert_eq!(ksk.n_in, 1024);
+        assert_eq!(ksk.n_out, 512);
+        for trial in 0..25 {
+            for bit in [0u8, 1u8] {
+                let ct = lwe_encrypt(&src_params, &src_sk, bit, &mut rng);
+                let switched = key_switch(&tgt_params, &ksk, &ct);
+                assert_eq!(switched.a.len(), 512);
+                assert_eq!(
+                    lwe_decrypt(&tgt_params, &tgt_sk, &switched),
+                    bit,
+                    "trial {trial} bit {bit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn key_switch_noise_growth_matches_prediction_band() {
+        // Prediction (GadgetParams docs): added-noise std ~ 1.05e5.
+        // Seeded, so this is deterministic: the observed median must sit
+        // within [0.1x, 10x] of the prediction and far inside the q/4
+        // decoding budget — a wrong power, a doubled term, or a missing
+        // level lands orders of magnitude away and fails here.
+        let (src_params, src_sk, tgt_params, tgt_sk, ksk, mut rng) = switch_setup();
+        let budget = tgt_params.q / 4;
+        let mut after: Vec<u64> = Vec::new();
+        for _ in 0..40 {
+            let bit = rng.next_below(2) as u8;
+            let ct = lwe_encrypt(&src_params, &src_sk, bit, &mut rng);
+            let n_before = lwe_noise_estimate(&src_params, &src_sk, &ct, bit);
+            assert!(n_before < 1000, "fresh noise should be ~sigma, got {n_before}");
+            let switched = key_switch(&tgt_params, &ksk, &ct);
+            let n_after = lwe_noise_estimate(&tgt_params, &tgt_sk, &switched, bit);
+            assert!(n_after > n_before, "switching must add noise");
+            assert!(n_after < budget, "switched noise {n_after} vs budget {budget}");
+            after.push(n_after);
+        }
+        after.sort_unstable();
+        let median = after[after.len() / 2];
+        assert!(
+            (10_000..1_000_000).contains(&median),
+            "median switched noise {median} outside the predicted band [1e4, 1e6]"
+        );
+    }
+
+    #[test]
+    fn extraction_then_key_switch_chain() {
+        // The PBS on-ramp: RLWE encrypt -> extract (n = 1024) -> switch
+        // (n = 512) -> decrypt == the RLWE message's constant bit.
+        let rlwe_params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xCA1A);
+        let rlwe_sk = rlwe::keygen(&rlwe_params, &mut rng);
+        let tgt_params = LweParams::new(512);
+        let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
+        // The switching key's source secret is the extracted secret —
+        // derived from the RLWE key exactly as extract_lwe_sample does.
+        let probe_ct = rlwe::encrypt(&rlwe_params, &backend, &rlwe_sk, &[0u8; 8], &mut rng);
+        let (_, extracted_sk, _) = extract_lwe_sample(&rlwe_params, &rlwe_sk, &probe_ct);
+        let ksk = key_switch_keygen(
+            &extracted_sk,
+            &tgt_params,
+            &tgt_sk,
+            &GadgetParams::default(),
+            &mut rng,
+        );
+        for trial in 0..10 {
+            let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+            let ct = rlwe::encrypt(&rlwe_params, &backend, &rlwe_sk, &msg, &mut rng);
+            let (_, _, lwe_ct) = extract_lwe_sample(&rlwe_params, &rlwe_sk, &ct);
+            let switched = key_switch(&tgt_params, &ksk, &lwe_ct);
+            assert_eq!(
+                lwe_decrypt(&tgt_params, &tgt_sk, &switched),
+                msg[0],
+                "trial {trial}: extract -> switch chain lost the bit"
+            );
         }
     }
 

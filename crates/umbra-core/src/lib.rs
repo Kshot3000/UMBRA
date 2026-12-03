@@ -25,8 +25,9 @@ pub mod rlwe;
 pub mod rng;
 
 pub use lwe::{
-    extract_lwe_sample, lwe_add, lwe_decrypt, lwe_encrypt, lwe_keygen, lwe_noise_estimate,
-    lwe_scalar_mul, LweCiphertext, LweParams, LweSecretKey,
+    extract_lwe_sample, gadget_decompose, key_switch, key_switch_keygen, lwe_add, lwe_decrypt,
+    lwe_encrypt, lwe_encrypt_value, lwe_keygen, lwe_noise_estimate, lwe_scalar_mul, GadgetParams,
+    KeySwitchKey, LweCiphertext, LweParams, LweSecretKey,
 };
 pub use ntt::CpuNtt;
 pub use params::{BinaryPacker, CiphertextPacker, LatticeParams, NttBackend, RlweParams};
