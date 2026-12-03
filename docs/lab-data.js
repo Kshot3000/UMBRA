@@ -1,4 +1,4 @@
-/* UMBRA evidence snapshot: Dec 2, 2026; see docs/evidence in the source repository. */
+/* UMBRA evidence snapshot: Dec 3, 2026; see docs/evidence in the source repository. */
 (function (root) {
   'use strict';
   const base = 'https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/';
