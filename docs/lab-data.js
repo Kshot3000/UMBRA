@@ -54,6 +54,17 @@
       headers: ['Configuration','Batch','Streams','GPU ops/s','ms/op','Peak VRAM (MiB)','GPU util max (%)'], fields: ['label','batch','streams','ops','msop','peak','util'],
       note: 'U2B addendum (HERMES-U2 evidence §5.1): TFHE-rs 1.8.2 FheBool XOR on the bedrrom RTX 3090 (WSL2, CUDA 13.0.88), resident 16-stream server key decompressed once in 2.583 s (residency check passed). Every timed config passed a decrypt-and-compare gate first. Batching alone did not amortize per-op cost (single-thread sweep flat at ~12 ms/op, 82–83 ops/s); throughput saturates at 4 streams and declines at 8–16. CPU comparison is single-threaded. Standalone TFHE-rs, not UMBRA custom PBS.'
     },
+    ep: {
+      file: 'umbra-gpu-external-product-2026-12-02.csv', source: base + 'u4.md',
+      title: 'GPU external product (RGSW)', unit: 'µs/EP',
+      rows: [
+        {label: 'Single product', us: 723.0, rate: 1383},
+        {label: 'Batched · 64', us: 185.08, rate: 5403},
+        {label: 'Batched · 512', us: 154.14, rate: 6488}
+      ],
+      headers: ['Shape','µs per external product','External products/s'], fields: ['label','us','rate'],
+      note: 'U4 Step 3 (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes, uploaded once per batch in the batched shapes. The batched kernel floor is ~10 \u00b5s/EP; the measured 154 \u00b5s is dominated by host-side preparation, allocation and transfers \u2014 the resident EP API (U4R) is the follow-up. The ~9\u00d7 end-to-end bootstrap figure in the evidence is a labelled estimate from these ingredients, not a measured bootstrap.'
+    },
     batch: {
       file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'u3-batch.md',
       title: 'Resident batched fused-NTT throughput', unit: 'products/s',
