@@ -125,13 +125,13 @@ __device__ void ntt_inverse_shared(uint32_t* s, uint32_t* tw, uint32_t n, uint32
     }
 }
 
-__global__ void fused_negacyclic_mul_kernel(const uint32_t* __restrict__ a,
-                                            const uint32_t* __restrict__ b,
-                                            uint32_t* __restrict__ out,
-                                            uint32_t n, uint32_t q, uint64_t mu,
-                                            uint32_t omega, uint32_t omega_inv,
-                                            uint32_t psi, uint32_t psi_inv,
-                                            uint32_t n_inv) {
+__device__ void fused_product(const uint32_t* __restrict__ a,
+                              const uint32_t* __restrict__ b,
+                              uint32_t* __restrict__ out,
+                              uint32_t n, uint32_t q, uint64_t mu,
+                              uint32_t omega, uint32_t omega_inv,
+                              uint32_t psi, uint32_t psi_inv,
+                              uint32_t n_inv) {
     // Two padded spectra + the per-stage twiddle table.
     // Sized for the maximum N = 4096 (+128 pad, table N/2).
     __shared__ uint32_t sa[4224];
@@ -174,6 +174,31 @@ __global__ void fused_negacyclic_mul_kernel(const uint32_t* __restrict__ a,
         v = mulmod(v, powmod(psi_inv, j));
         out[j] = v;
     }
+}
+
+__global__ void fused_negacyclic_mul_kernel(const uint32_t* __restrict__ a,
+                                            const uint32_t* __restrict__ b,
+                                            uint32_t* __restrict__ out,
+                                            uint32_t n, uint32_t q, uint64_t mu,
+                                            uint32_t omega, uint32_t omega_inv,
+                                            uint32_t psi, uint32_t psi_inv,
+                                            uint32_t n_inv) {
+    fused_product(a, b, out, n, q, mu, omega, omega_inv, psi, psi_inv, n_inv);
+}
+
+// Batched variant: block p computes product p from flat batch buffers.
+// This is the coprocessor shape — many independent products in flight
+// across all SMs instead of one block on one SM.
+__global__ void fused_negacyclic_mul_batch_kernel(const uint32_t* __restrict__ a,
+                                                  const uint32_t* __restrict__ b,
+                                                  uint32_t* __restrict__ out,
+                                                  uint32_t n, uint32_t q, uint64_t mu,
+                                                  uint32_t omega, uint32_t omega_inv,
+                                                  uint32_t psi, uint32_t psi_inv,
+                                                  uint32_t n_inv) {
+    const size_t off = static_cast<size_t>(blockIdx.x) * n;
+    fused_product(a + off, b + off, out + off, n, q, mu, omega, omega_inv,
+                  psi, psi_inv, n_inv);
 }
 
 }  // namespace
@@ -261,4 +286,88 @@ done:
     if (db) cudaFree(db);
     if (dout) cudaFree(dout);
     return rc;
+}
+
+// Batched product: `batch` independent products from flat buffers (each
+// product n coefficients). One block per product — the coprocessor
+// shape: many products in flight across all SMs instead of one block
+// on one SM. Returns 0 on success, nonzero on any CUDA error.
+extern "C" int umbra_cuda_poly_mul_batch(const uint32_t* a, const uint32_t* b,
+                                         uint32_t* out, uint32_t batch,
+                                         uint32_t n, uint32_t q, uint64_t mu,
+                                         uint32_t omega, uint32_t omega_inv,
+                                         uint32_t psi, uint32_t psi_inv,
+                                         uint32_t n_inv) {
+    if (n != 1024 && n != 2048 && n != 4096) return 2;
+    if (batch == 0 || batch > 65535) return 2;
+    const size_t bytes = static_cast<size_t>(batch) * n * sizeof(uint32_t);
+    uint32_t *da = nullptr, *db = nullptr, *dout = nullptr;
+    int rc = 1;
+    if (cudaMalloc(&da, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&db, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&dout, bytes) != cudaSuccess) goto done;
+    if (cudaMemcpy(da, a, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    if (cudaMemcpy(db, b, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    fused_negacyclic_mul_batch_kernel<<<batch, kThreads>>>(da, db, dout, n, q, mu,
+                                                           omega, omega_inv, psi,
+                                                           psi_inv, n_inv);
+    if (cudaGetLastError() != cudaSuccess) goto done;
+    if (cudaDeviceSynchronize() != cudaSuccess) goto done;
+    if (cudaMemcpy(out, dout, bytes, cudaMemcpyDeviceToHost) != cudaSuccess) goto done;
+    rc = 0;
+done:
+    if (da) cudaFree(da);
+    if (db) cudaFree(db);
+    if (dout) cudaFree(dout);
+    return rc;
+}
+
+// Batched kernel-only timing: buffers allocated and filled ONCE, then
+// the batch grid is launched `reps` times back-to-back. Returns
+// microseconds PER PRODUCT, or -1.0 on error. This is the throughput
+// counterpart of umbra_cuda_kernel_only_us.
+extern "C" double umbra_cuda_batch_us(const uint32_t* a, const uint32_t* b,
+                                      uint32_t batch, uint32_t n, uint32_t q,
+                                      uint64_t mu, uint32_t omega,
+                                      uint32_t omega_inv, uint32_t psi,
+                                      uint32_t psi_inv, uint32_t n_inv,
+                                      int reps) {
+    if (n != 1024 && n != 2048 && n != 4096) return -1.0;
+    if (batch == 0 || batch > 65535 || reps < 1) return -1.0;
+    const size_t bytes = static_cast<size_t>(batch) * n * sizeof(uint32_t);
+    uint32_t *da = nullptr, *db = nullptr, *dout = nullptr;
+    cudaEvent_t start = nullptr, stop = nullptr;
+    double result = -1.0;
+    if (cudaMalloc(&da, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&db, bytes) != cudaSuccess) goto done;
+    if (cudaMalloc(&dout, bytes) != cudaSuccess) goto done;
+    if (cudaMemcpy(da, a, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    if (cudaMemcpy(db, b, bytes, cudaMemcpyHostToDevice) != cudaSuccess) goto done;
+    fused_negacyclic_mul_batch_kernel<<<batch, kThreads>>>(da, db, dout, n, q, mu,
+                                                           omega, omega_inv, psi,
+                                                           psi_inv, n_inv);
+    if (cudaDeviceSynchronize() != cudaSuccess) goto done;
+    if (cudaEventCreate(&start) != cudaSuccess) goto done;
+    if (cudaEventCreate(&stop) != cudaSuccess) goto done;
+    if (cudaEventRecord(start) != cudaSuccess) goto done;
+    for (int i = 0; i < reps; ++i) {
+        fused_negacyclic_mul_batch_kernel<<<batch, kThreads>>>(da, db, dout, n, q, mu,
+                                                               omega, omega_inv, psi,
+                                                               psi_inv, n_inv);
+    }
+    if (cudaEventRecord(stop) != cudaSuccess) goto done;
+    if (cudaEventSynchronize(stop) != cudaSuccess) goto done;
+    {
+        float ms = 0.0f;
+        if (cudaEventElapsedTime(&ms, start, stop) != cudaSuccess) goto done;
+        result = static_cast<double>(ms) * 1000.0 /
+                 (static_cast<double>(reps) * static_cast<double>(batch));
+    }
+done:
+    if (start) cudaEventDestroy(start);
+    if (stop) cudaEventDestroy(stop);
+    if (da) cudaFree(da);
+    if (db) cudaFree(db);
+    if (dout) cudaFree(dout);
+    return result;
 }
