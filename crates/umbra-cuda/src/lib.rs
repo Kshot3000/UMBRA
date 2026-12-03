@@ -77,6 +77,31 @@ mod ffi {
             n_inv: u32,
         ) -> c_int;
         #[allow(clippy::too_many_arguments)]
+        pub fn umbra_cuda_resident_ep_create(
+            key: *const u32,
+            key_polys: u32,
+            digit_polys: u32,
+            out_polys: u32,
+            levels: u32,
+            n: u32,
+            q: u32,
+            mu: u64,
+            omega: u32,
+            omega_inv: u32,
+            psi: u32,
+            psi_inv: u32,
+            n_inv: u32,
+        ) -> *mut std::ffi::c_void;
+        pub fn umbra_cuda_resident_ep_run(
+            handle: *mut std::ffi::c_void,
+            rgsw_index: u32,
+            digits: *const u32,
+            out: *mut u32,
+        ) -> c_int;
+        pub fn umbra_cuda_resident_ep_h2d_bytes(handle: *mut std::ffi::c_void) -> u64;
+        pub fn umbra_cuda_resident_ep_d2h_bytes(handle: *mut std::ffi::c_void) -> u64;
+        pub fn umbra_cuda_resident_ep_allocations(handle: *mut std::ffi::c_void) -> c_int;
+        pub fn umbra_cuda_resident_ep_destroy(handle: *mut std::ffi::c_void);
         pub fn umbra_cuda_batch_us(
             a: *const u32,
             b: *const u32,
@@ -468,6 +493,297 @@ pub fn gpu_external_product_batch(
     Ok(out)
 }
 
+/// U4R — resident external-product workspace.
+///
+/// The per-call paths above allocate device buffers and upload both
+/// product operands on every call. For an external product the second
+/// operand is key material: the batched shape re-uploads the same RGSW
+/// rows for every ciphertext, and a blind rotation would re-upload the
+/// whole bootstrapping key product by product. A `ResidentKey` instead
+/// allocates its device buffers ONCE and uploads the key material ONCE
+/// at construction; each external product then moves only the
+/// gadget-digit polynomials host→device (2·levels polys) and the
+/// product polynomials device→host (4·levels polys). The handle tracks
+/// its allocation count and cumulative transfer bytes in the CUDA
+/// layer, so traffic accounting is read from the code's actual
+/// transfers — see `h2d_bytes` / `d2h_bytes` / `device_allocations`.
+///
+/// Key layout (flat, per RGSW, pair order): for each gadget level j,
+/// [w_j.a, w_j.b, z_j.a, z_j.b]. Digit layout per product:
+/// [b_digits, a_digits]. Accumulation and the final P − Q subtraction
+/// stay host-side, exactly as in `gpu_external_product_batch`, and the
+/// arithmetic is exact end to end — the resident result must equal the
+/// CPU external product BIT-FOR-BIT, the same gate as step 3.
+#[cfg(feature = "cuda")]
+pub struct ResidentKey {
+    handle: *mut std::ffi::c_void,
+    levels: usize,
+    rgsw_count: usize,
+    gadget: umbra_core::GadgetParams,
+}
+
+// The handle owns device allocations and is used from one thread at a
+// time by construction (all methods take &self but the CUDA layer
+// serialises on the default stream); moving it between threads is
+// sound, sharing it concurrently is not offered (no Sync impl).
+#[cfg(feature = "cuda")]
+unsafe impl Send for ResidentKey {}
+
+#[cfg(feature = "cuda")]
+impl ResidentKey {
+    fn create(
+        params: &umbra_core::params::RlweParams,
+        flat_key: Vec<u32>,
+        levels: usize,
+        rgsw_count: usize,
+        gadget: umbra_core::GadgetParams,
+    ) -> Result<Self, CudaError> {
+        use umbra_core::params::LatticeParams;
+        let n = params.n();
+        if !matches!(n, 1024 | 2048 | 4096) {
+            return Err(CudaError::UnsupportedSize);
+        }
+        let zero = Poly::new(vec![0u64; n], params.q());
+        let (_, _, scalars, q32, mu) = prep(params, &zero, &zero)?;
+        let key_polys = (flat_key.len() / n) as u32;
+        // SAFETY: flat_key holds key_polys*n u32s; the FFI copies
+        // exactly that extent into its own device allocation and
+        // retains no host pointer.
+        let handle = unsafe {
+            ffi::umbra_cuda_resident_ep_create(
+                flat_key.as_ptr(),
+                key_polys,
+                (2 * levels) as u32,
+                (4 * levels) as u32,
+                levels as u32,
+                n as u32,
+                q32,
+                mu,
+                scalars[0],
+                scalars[1],
+                scalars[2],
+                scalars[3],
+                scalars[4],
+            )
+        };
+        if handle.is_null() {
+            return Err(CudaError::KernelFailed(-1));
+        }
+        Ok(Self {
+            handle,
+            levels,
+            rgsw_count,
+            gadget,
+        })
+    }
+
+    fn flatten(rgsws: &[&umbra_core::RgswCiphertext], n: usize) -> Vec<u32> {
+        let mut flat = Vec::with_capacity(rgsws.len() * 12 * n);
+        for rg in rgsws {
+            for (z, w) in &rg.rows {
+                for p in [&w.a, &w.b, &z.a, &z.b] {
+                    flat.extend(p.as_slice().iter().map(|&x| x as u32));
+                }
+            }
+        }
+        flat
+    }
+
+    /// Resident workspace holding ONE RGSW (the single-key shape).
+    pub fn from_rgsw(
+        params: &umbra_core::params::RlweParams,
+        rgsw: &umbra_core::RgswCiphertext,
+    ) -> Result<Self, CudaError> {
+        use umbra_core::params::LatticeParams;
+        let flat = Self::flatten(&[rgsw], params.n());
+        Self::create(params, flat, rgsw.rows.len(), 1, rgsw.gadget)
+    }
+
+    /// Resident workspace holding a whole bootstrapping key: all
+    /// `plus` RGSWs first (indices 0..dim), then all `minus` RGSWs
+    /// (indices dim..2·dim) — the layout `gpu_blind_rotate_resident`
+    /// addresses.
+    pub fn from_bootstrapping_key(
+        params: &umbra_core::params::RlweParams,
+        bsk: &umbra_core::pbs::BootstrappingKey,
+    ) -> Result<Self, CudaError> {
+        use umbra_core::params::LatticeParams;
+        let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus.len() * 2);
+        all.extend(bsk.plus.iter());
+        all.extend(bsk.minus.iter());
+        let levels = bsk.plus.first().map(|r| r.rows.len()).unwrap_or(0);
+        let flat = Self::flatten(&all, params.n());
+        Self::create(params, flat, levels, all.len(), bsk.gadget)
+    }
+
+    /// Number of RGSWs held resident.
+    pub fn rgsw_count(&self) -> usize {
+        self.rgsw_count
+    }
+
+    /// Cumulative host→device bytes moved by this workspace, counted
+    /// in the CUDA layer from its actual transfers (key upload at
+    /// construction + digit uploads per product).
+    pub fn h2d_bytes(&self) -> u64 {
+        // SAFETY: handle is live until Drop.
+        unsafe { ffi::umbra_cuda_resident_ep_h2d_bytes(self.handle) }
+    }
+
+    /// Cumulative device→host bytes (product polynomials per call).
+    pub fn d2h_bytes(&self) -> u64 {
+        // SAFETY: handle is live until Drop.
+        unsafe { ffi::umbra_cuda_resident_ep_d2h_bytes(self.handle) }
+    }
+
+    /// Device allocations made for this workspace (made once, at
+    /// construction — the per-call paths allocate per call).
+    pub fn device_allocations(&self) -> i32 {
+        // SAFETY: handle is live until Drop.
+        unsafe { ffi::umbra_cuda_resident_ep_allocations(self.handle) }
+    }
+
+    /// External product of `ct` against the resident RGSW at `index`,
+    /// bit-for-bit equal to `umbra_core::external_product` with the
+    /// same key (the caller's gate, checked in tests and the bench).
+    pub fn external_product_at(
+        &self,
+        params: &umbra_core::params::RlweParams,
+        index: usize,
+        ct: &umbra_core::RlweCiphertext,
+    ) -> Result<umbra_core::RlweCiphertext, CudaError> {
+        use umbra_core::params::LatticeParams;
+        let n = params.n();
+        // Digit decomposition uses the resident key's own gadget,
+        // stored at construction from the source ciphertexts.
+        let a_digits = umbra_core::decompose_poly(&ct.a, &self.gadget);
+        let b_digits = umbra_core::decompose_poly(&ct.b, &self.gadget);
+        let mut digits: Vec<u32> = Vec::with_capacity(2 * self.levels * n);
+        for p in b_digits.iter().chain(a_digits.iter()) {
+            digits.extend(p.as_slice().iter().map(|&x| x as u32));
+        }
+        let mut out = vec![0u32; 4 * self.levels * n];
+        // SAFETY: digits holds 2*levels*n u32s and out holds
+        // 4*levels*n u32s — exactly the extents the FFI reads/writes
+        // for this handle's stored shape.
+        let rc = unsafe {
+            ffi::umbra_cuda_resident_ep_run(
+                self.handle,
+                index as u32,
+                digits.as_ptr(),
+                out.as_mut_ptr(),
+            )
+        };
+        if rc != 0 {
+            return Err(CudaError::KernelFailed(rc));
+        }
+        let products: Vec<Poly> = out
+            .chunks_exact(n)
+            .map(|c| Poly::new(c.iter().map(|&x| x as u64).collect(), params.q()))
+            .collect();
+        let zero = Poly::new(vec![0u64; n], params.q());
+        let (mut pa, mut pb, mut qa, mut qb) =
+            (zero.clone(), zero.clone(), zero.clone(), zero.clone());
+        for j in 0..self.levels {
+            pa = pa.add(&products[4 * j]);
+            pb = pb.add(&products[4 * j + 1]);
+            qa = qa.add(&products[4 * j + 2]);
+            qb = qb.add(&products[4 * j + 3]);
+        }
+        Ok(umbra_core::RlweCiphertext {
+            a: pa.sub(&qa),
+            b: pb.sub(&qb),
+            params_id: ct.params_id,
+        })
+    }
+
+    /// External product against resident RGSW 0 (single-key shape).
+    pub fn external_product(
+        &self,
+        params: &umbra_core::params::RlweParams,
+        ct: &umbra_core::RlweCiphertext,
+    ) -> Result<umbra_core::RlweCiphertext, CudaError> {
+        self.external_product_at(params, 0, ct)
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl Drop for ResidentKey {
+    fn drop(&mut self) {
+        // SAFETY: handle was created by the FFI and is freed once here.
+        unsafe { ffi::umbra_cuda_resident_ep_destroy(self.handle) }
+    }
+}
+
+/// U4R — blind rotation on the resident bootstrapping key. Identical
+/// rotation arithmetic to `umbra_core::pbs::blind_rotate` (same
+/// accumulator construction, same CMux step order, same monomial
+/// rotations host-side); only the external products run on the device
+/// against the resident key. The arithmetic is exact, so the rotated
+/// accumulator must equal the CPU blind rotation BIT-FOR-BIT.
+#[cfg(feature = "cuda")]
+pub fn gpu_blind_rotate_resident(
+    params: &umbra_core::params::RlweParams,
+    resident: &ResidentKey,
+    lwe_ct: &umbra_core::LweCiphertext,
+    lut: &[u8],
+) -> Result<umbra_core::RlweCiphertext, CudaError> {
+    use umbra_core::params::LatticeParams;
+    use umbra_core::pbs::{ct_monomial_mul, modulus_switch_to_2n};
+    let n = params.n();
+    let q = params.q();
+    assert_eq!(lut.len(), n, "LUT must cover the ring degree");
+    let dim = resident.rgsw_count() / 2;
+    assert_eq!(lwe_ct.a.len(), dim, "BSK / ciphertext dimension mismatch");
+    let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
+    let lut_poly = Poly::new(lut.iter().map(|&b| b as u64).collect(), q);
+    let mut acc = umbra_core::RlweCiphertext {
+        a: Poly::zero(n, q),
+        b: lut_poly.scalar_mul(params.delta() as i64),
+        params_id: params.set_id(),
+    };
+    acc = ct_monomial_mul(&acc, -(b_sw as i64));
+    let sub = |x: &umbra_core::RlweCiphertext, y: &umbra_core::RlweCiphertext| {
+        umbra_core::RlweCiphertext {
+            a: x.a.sub(&y.a),
+            b: x.b.sub(&y.b),
+            params_id: x.params_id,
+        }
+    };
+    for (i, &ai) in a_sw.iter().enumerate() {
+        if ai == 0 {
+            continue;
+        }
+        let ai = ai as i64;
+        let ep = resident.external_product_at(params, i, &acc)?;
+        let step = sub(&ct_monomial_mul(&ep, ai), &ep);
+        acc = umbra_core::ct_add(&acc, &step);
+        let ep = resident.external_product_at(params, dim + i, &acc)?;
+        let step = sub(&ct_monomial_mul(&ep, -ai), &ep);
+        acc = umbra_core::ct_add(&acc, &step);
+    }
+    Ok(acc)
+}
+
+/// U4R — end-to-end GPU programmable bootstrap: resident blind
+/// rotation, then sample extraction and LWE key switching on the CPU
+/// reference (deterministic exact arithmetic — no second GPU path is
+/// claimed for those steps). Must equal the CPU
+/// `programmable_bootstrap` output BIT-FOR-BIT on the same inputs.
+#[cfg(feature = "cuda")]
+pub fn gpu_programmable_bootstrap_resident(
+    params: &umbra_core::params::RlweParams,
+    resident: &ResidentKey,
+    lwe_ct: &umbra_core::LweCiphertext,
+    ksk: &umbra_core::KeySwitchKey,
+    target_params: &umbra_core::LweParams,
+    lut: &[u8],
+) -> Result<umbra_core::LweCiphertext, CudaError> {
+    let acc = gpu_blind_rotate_resident(params, resident, lwe_ct, lut)?;
+    let extracted = umbra_core::lwe::extract_lwe_ciphertext(&acc);
+    Ok(umbra_core::key_switch(target_params, ksk, &extracted))
+}
+
+
 /// CUDA backend with an honest CPU fallback. See the module docs.
 #[derive(Debug, Default)]
 pub struct CudaBackend {
@@ -526,6 +842,38 @@ mod tests {
             CudaBackend::default().poly_mul(&params, &a, &b),
             CpuNtt.poly_mul(&params, &a, &b)
         );
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn resident_ep_matches_cpu_when_device_present() {
+        // U4R gate: resident external product == CPU external product
+        // bit-for-bit for mu=1 and mu=X^7, and the traffic counters
+        // show the key uploaded exactly once.
+        if !cuda_available() {
+            return;
+        }
+        let params = RlweParams::new(1024);
+        let gadget = umbra_core::GadgetParams::default();
+        let mut rng = Rng::from_seed(0x00DB_1ADE_0000_0006);
+        let sk = umbra_core::keygen(&params, &mut rng);
+        let msg: Vec<u8> = (0..128).map(|_| rng.next_below(2) as u8).collect();
+        let ct = umbra_core::encrypt(&params, &CpuNtt, &sk, &msg, &mut rng);
+        for mu in [
+            umbra_core::constant_poly(&params, 1),
+            umbra_core::rgsw::monomial(&params, 7),
+        ] {
+            let rgsw = umbra_core::rgsw_encrypt(&params, &CpuNtt, &sk, &mu, &gadget, &mut rng);
+            let resident = ResidentKey::from_rgsw(&params, &rgsw).expect("resident create");
+            assert_eq!(resident.device_allocations(), 3);
+            assert_eq!(resident.h2d_bytes(), 12 * 1024 * 4, "key uploaded once at create");
+            let gpu = resident.external_product(&params, &ct).expect("resident ep");
+            let cpu = umbra_core::external_product(&params, &CpuNtt, &ct, &rgsw);
+            assert_eq!(gpu, cpu, "resident EP must equal CPU bit-for-bit");
+            // Per product: digits up (6 polys), products down (12 polys).
+            assert_eq!(resident.h2d_bytes(), (12 + 6) * 1024 * 4);
+            assert_eq!(resident.d2h_bytes(), 12 * 1024 * 4);
+        }
     }
 
     #[test]
