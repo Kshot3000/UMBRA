@@ -75,9 +75,11 @@ See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
 - ✅ RNS support: multiple ~30-bit NTT-prime limbs — second limb
   q2 = 897581057 verified prime with CRT recombination exact and the
   product gate green at every N. (U5 step 2; `crates/umbra-core/src/rns.rs`.)
-- ⏳ Lattice estimator runs against each set (inputs + verbatim
-  outputs, quantum cost model included) — the step that decides
-  whether any set earns a security label. Threat model:
+- ✅ Lattice estimator runs against each set (inputs + verbatim
+  outputs, classical AND quantum cost models) — recorded in
+  `docs/evidence/u5.md` step 3: both sets stay teaching sets; the
+  two-limb configuration clears a 128-bit target under both models
+  only at N=4096. Threat model:
   `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
   cost model, production sets carry margin over the minimum, and the
   cryptanalysis frontier is reviewed at every phase gate.
