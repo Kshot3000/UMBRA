@@ -39,6 +39,15 @@ use crate::rng::Rng;
 /// phase(out) = mu * phase(input) — is identical.)
 pub use crate::rgsw::{external_product, RgswCiphertext};
 
+/// Component-wise RLWE subtraction (the blind-rotation step arithmetic
+/// below works in differences of ciphertexts).
+fn ct_sub(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    RlweCiphertext {
+        a: x.a.sub(&y.a),
+        b: x.b.sub(&y.b),
+    }
+}
+
 /// Encrypt a small signed scalar (0, +/-1, ...) as an RGSW ciphertext
 /// — the bootstrapping-key case, where mu is one secret coefficient.
 pub fn rgsw_encrypt_scalar<B: NttBackend>(
