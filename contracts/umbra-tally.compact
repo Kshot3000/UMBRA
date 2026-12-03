@@ -1,0 +1,71 @@
+pragma language_version 0.28;
+
+import CompactStandardLibrary;
+
+// UMBRA Phase 4 bridge prototype (U6) — hash-only job board for the
+// addition-only Silent Gavel tally.
+//
+// Compact has no FHE ciphertext types, so NOTHING in this contract ever
+// sees a ciphertext or a plaintext: clients post only opaque 32-byte
+// digests of their off-chain RLWE ciphertexts (commit), an off-chain
+// UMBRA worker adds the ciphertexts it was committed, and settlement
+// posts back only the output digest plus the digest of the worker's
+// attestation string. The attestation is an attestation, not a proof
+// of correct evaluation — verifiable execution (spot-check / optimistic
+// re-execution) is future work, exactly as docs/ROADMAP.md Phase 4
+// states.
+//
+// Digest honesty: the digests here are caller-supplied hashes of the
+// off-chain ciphertext bytes. The Rust bridge prototype
+// (crates/umbra-midnight) currently computes a 64-bit placeholder hash
+// for wiring and tests; a production deployment must use one real hash
+// (e.g. SHA-256 over the same serialised bytes) on both sides. This
+// contract stores whichever digest the caller posts — it does not and
+// cannot check the hash itself.
+
+export ledger inputCounts: Map<Bytes<32>, Uint<8>>;
+export ledger jobParams: Map<Bytes<32>, Uint<64>>;
+export ledger jobRingDegrees: Map<Bytes<32>, Uint<32>>;
+export ledger commitments: Set<Bytes<32>>;
+export ledger outputs: Map<Bytes<32>, Bytes<32>>;
+export ledger attestationDigests: Map<Bytes<32>, Bytes<32>>;
+export ledger settled: Set<Bytes<32>>;
+
+// Commit one input ciphertext digest under a job. A job's parameter
+// set and ring degree are fixed by its first commit; later commits
+// under the same job must name the same set — mixing parameter sets
+// in one job is refused here just as the worker refuses it off-chain.
+export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
+                       ringDegree: Uint<32>, paramsId: Uint<64>): [] {
+  // Everything this contract stores is public on-chain data by design,
+  // so every argument is disclosed up front.
+  const j = disclose(job);
+  const c = disclose(commitment);
+  const ring = disclose(ringDegree);
+  const set = disclose(paramsId);
+  assert(!settled.member(j), "Job is already settled");
+  assert(!commitments.member(c), "Commitment already posted");
+  if (inputCounts.member(j)) {
+    assert(jobParams.lookup(j) == set, "Job parameter set is fixed by its first commit");
+    assert(jobRingDegrees.lookup(j) == ring, "Job ring degree is fixed by its first commit");
+    inputCounts.insert(j, (inputCounts.lookup(j) + 1) as Uint<8>);
+  } else {
+    jobParams.insert(j, set);
+    jobRingDegrees.insert(j, ring);
+    inputCounts.insert(j, 1 as Uint<8>);
+  }
+  commitments.insert(c);
+}
+
+// Settle a job: post the output ciphertext digest and the digest of
+// the worker's attestation. Requires at least one committed input and
+// settles exactly once.
+export circuit settle(job: Bytes<32>, outputCommitment: Bytes<32>,
+                      attestationDigest: Bytes<32>): [] {
+  const j = disclose(job);
+  assert(inputCounts.member(j), "Job has no committed inputs");
+  assert(!settled.member(j), "Job is already settled");
+  outputs.insert(j, disclose(outputCommitment));
+  attestationDigests.insert(j, disclose(attestationDigest));
+  settled.insert(j);
+}
