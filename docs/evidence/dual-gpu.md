@@ -116,6 +116,8 @@ polynomial benchmarks with its own units:
 
 ## Full suite
 
-Run on alien on the exact PR tree before merge; counts recorded in the
-PR. This change adds evidence documents and raw run records only — no
-code changes.
+Run on alien on the exact PR tree (`aecb91e`, clean) before merge:
+`cargo test --workspace` **51 passed / 0 failed** (umbra-core 42,
+umbra-cuda 3, umbra-midnight 6); `cargo test --workspace --features
+umbra-cuda/cuda` **52 passed / 0 failed** (umbra-cuda 4). This change
+adds evidence documents and raw run records only — no code changes.
