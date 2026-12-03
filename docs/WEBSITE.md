@@ -1,0 +1,52 @@
+# UMBRA project website
+
+The website is a buildless static experience in `docs/index.html`. It is separate from the Rust/CUDA workspace and has no external JavaScript packages, remote fonts, tracking, or service credentials.
+
+## Preview locally
+
+From the repository root:
+
+```sh
+python -m http.server 8080 --directory docs
+```
+
+Open `http://localhost:8080`. Windows users can substitute `py -m http.server 8080 --directory docs` if necessary.
+
+## GitHub Pages
+
+The static site is prepared for GitHub Pages using the repository's `/docs` directory (`docs/.nojekyll` keeps the literal files). After merging this branch, a repository maintainer can choose **Settings → Pages → Build and deployment → Deploy from a branch → main → /docs → Save** if Pages is not already configured for that source. Do not change an existing Pages deployment source without coordinating with the maintainer. The site uses relative asset URLs so it works on a project path, domain, or local server.
+
+## Website QA
+
+```sh
+node --check docs/lab-data.js
+node --check docs/umbra.js
+node scripts/test_website.cjs docs
+```
+
+The independent Node checks cover all local anchors/assets, synthetic auction normal/tie/no-winner/equality/invalid cases, measured dataset totals and CSV exports. The website was also exercised in a desktop browser and narrow 320/390 CSS-pixel frame viewports. It supports responsive navigation, keyboard-operable benchmark tabs, selectable recorded datapoints, a browser-local CSV download and quickstart copy, reduced motion, and pausing decorative animations while the page is hidden.
+
+## Evidence update policy
+
+The initial site uses the December 2, 2026 evidence snapshot of main at `e8fc622249aae981a9983b7f049aaaf62ef346d1`. Keep the evidence links and snapshot label current when updating `lab-data.js`:
+
+- `docs/evidence/pr3-acceptance.md`: single-RTX 3090 Silent Gavel worker sweep, best CPU baseline, and input staging result (do not mix LLM-resident and quiet-host sets).
+- `docs/evidence/hermes-u2.md`: standalone TFHE-rs latency measurements. Note the different CPU/GPU runtime settings.
+- `docs/evidence/claude-u3.md`: custom fused NTT kernel and per-call timing, displayed separately.
+- `docs/evidence/claude-u3-batch.md`: resident batched kernel throughput (products/s, not latency or PBS performance).
+- `docs/evidence/claude-u4.md`: implemented CPU key switching, with production hardening still pending.
+
+The site deliberately does not claim a deployed UMBRA Compact contract, decentralized worker network, or cryptographic security level. Its browser auction example evaluates synthetic integers in cleartext and never sends bids to a service.
+
+## Visual identity / assets
+
+The astronomical meaning of *umbra* (the innermost region of total shadow) guides the design. Black represents private state; a restrained violet corona represents visible computation/evidence. The processor illustration is original concept art, not a shipping GPU.
+
+- `docs/assets/eclipse.webp`: generated total eclipse, opaque dark disk and fine moon-white/amethyst/indigo solar corona, subtle geometric lattice/orbit arcs, black negative space; text-free.
+- `docs/assets/processor.webp`: generated graphite/obsidian semiconductor die concept with a dark eclipse core and luminous ring-lattice traces; text-free.
+- `docs/assets/shadow-diagram.svg`: geometric side-view of umbra, penumbra, antumbra and apex; diagram rather than photograph.
+- `docs/assets/auction.svg`: exact 8-input, 7-comparison tournament concept.
+- `docs/assets/umbra-mark.svg`: original UMBRA eclipse mark and favicon.
+- `docs/assets/eclipse-fallback.svg`: lightweight deterministic fallback when raster hero is unavailable.
+
+Both raster images were generated for this website and optimized to WebP. All other illustrations are repository-native vector assets.

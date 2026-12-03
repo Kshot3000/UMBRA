@@ -2,6 +2,8 @@
 
 **Unified Modular Bootstrapping & Ring-Lattice Acceleration**
 
+**Project website:** [static site source](docs/index.html) · [local preview, GitHub Pages setup, and evidence policy](docs/WEBSITE.md).
+
 An open-source, CUDA-accelerated Fully Homomorphic Encryption (FHE)
 coprocessor design for Cardano's **Midnight** privacy blockchain.
 

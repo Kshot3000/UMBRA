@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080810">
+  <meta name="description" content="UMBRA is an open-source FHE coprocessor research project for Midnight: private shared computation, CUDA experiments, and reproducible benchmarks.">
+  <meta property="og:title" content="UMBRA — Compute in the dark">
+  <meta property="og:description" content="Open research into GPU-accelerated computation over encrypted shared state for Midnight.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/eclipse.webp">
+  <title>UMBRA · Compute in the dark</title>
+  <link rel="icon" type="image/svg+xml" href="assets/umbra-mark.svg">
+  <link rel="stylesheet" href="umbra.css">
+  <script src="lab-data.js" defer></script>
+  <script src="umbra.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .85A11.15 11.15 0 0 0 8.47 22.6c.56.1.76-.24.76-.54v-2.08c-3.11.68-3.76-1.32-3.76-1.32-.5-1.29-1.24-1.63-1.24-1.63-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.7 2.62 1.21 3.26.92.1-.73.39-1.21.71-1.49-2.48-.28-5.08-1.24-5.08-5.51 0-1.22.44-2.22 1.15-3-.11-.28-.5-1.42.11-2.96 0 0 .94-.3 3.07 1.15a10.7 10.7 0 0 1 5.6 0c2.12-1.45 3.06-1.15 3.06-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.28-2.6 5.23-5.1 5.5.4.35.76 1.02.76 2.06v3.08c0 .3.2.65.77.54A11.15 11.15 0 0 0 12 .85Z"/></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5M12 12v10"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M8 2v3m4-3v3m4-3v3M8 19v3m4-3v3m4-3v3M2 8h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/></symbol>
+    <symbol id="i-chain" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9M8 16l-2 2a4 4 0 0 1-5.5-5.5l5-5A4 4 0 0 1 11 8.1M16 8l2-2a4 4 0 0 1 5.5 5.5l-5 5a4 4 0 0 1-5.5-.6" transform="translate(1 0) scale(.92)"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-3.4 8.7-8 11-4.6-2.3-8-6-8-11V5l8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5C8 2 4 3 2 4v15c3-1.5 6-1.5 10 1 4-2.5 7-2.5 10-1V4c-2-1-6-2-10 1Zm0 0v15"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M3 20h18M7 16V9m5 7V4m5 12v-5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-11v1"/></symbol>
+  </defs></svg>
+  <header class="site-header" id="top">
+    <div class="nav-shell shell">
+      <a href="#top" class="brand" aria-label="UMBRA home"><img src="assets/umbra-mark.svg" alt="" width="42" height="42"><span>UMBRA<span class="brand-sub">FHE RESEARCH</span></span></a>
+      <button class="menu-toggle icon-button" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation"><svg class="icon"><use href="#i-menu"/></svg></button>
+      <nav id="main-nav" class="main-nav" aria-label="Main navigation">
+        <a href="#meaning">Meaning</a><a href="#architecture">Architecture</a><a href="#benchmarks">Benchmarks</a><a href="#silent-gavel">Demo</a><a href="#roadmap">Roadmap</a><a href="#developers">Developers</a>
+      </nav>
+      <a class="button button-outline nav-github" href="https://github.com/Kshot3000/UMBRA"><svg class="icon"><use href="#i-github"/></svg> GitHub</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-background" aria-hidden="true"><div class="hero-image"></div><div class="hero-glow"></div><div class="hero-grid"></div></div>
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="small-line"></span> THE SHADOW LAYER · OPEN SOURCE</div>
+          <h1 id="hero-title">UMBRA<span class="hero-title-dot">.</span></h1>
+          <p class="hero-slogan">Compute in the dark.</p>
+          <p class="hero-lede">Shared state. Encrypted execution. A GPU-accelerated FHE coprocessor <strong>in development for Midnight.</strong></p>
+          <p class="name-expansion">Unified Modular Bootstrapping &amp; Ring-Lattice Acceleration</p>
+          <div class="hero-actions"><a class="button button-primary" href="#benchmarks">Explore the benchmarks</a><a class="button button-outline" href="https://github.com/Kshot3000/UMBRA"><svg class="icon"><use href="#i-github"/></svg> View source</a></div>
+          <div class="project-status"><span class="status-dot"></span> Research prototype <span class="status-separator"></span> Phase 2 · CUDA experiments</div>
+        </div>
+        <aside class="hero-caption" aria-label="Concept artwork"><span class="art-line"></span><div><span class="mono">UMBRA / TOTAL SHADOW</span><small>Eclipse-inspired artwork</small></div></aside>
+      </div>
+    </section>
+    <div class="metric-wrap">
+      <div class="shell proof-strip" aria-label="Selected measured benchmark results">
+        <div class="proof-metric"><span class="metric-context"><span class="micro-dot"></span> SILENT GAVEL</span><p class="metric-value">19.4<span>×</span></p><p class="metric-label">Peak GPU throughput vs best CPU row</p><a href="#benchmarks" data-bench-target="auction">View measured comparison</a></div>
+        <div class="proof-metric"><span class="metric-context"><span class="micro-dot"></span> RTX 3090 · 8 WORKERS</span><p class="metric-value">1.776<span>/s</span></p><p class="metric-label">Checked encrypted auctions</p><a href="#benchmarks" data-bench-target="auction">View worker sweep</a></div>
+        <div class="proof-metric"><span class="metric-context"><span class="micro-dot"></span> NTT · N = 4096</span><p class="metric-value">2.19<span>×</span></p><p class="metric-label">Fused GPU kernel-only speedup</p><a href="#benchmarks" data-bench-target="ntt">See per-call caveat</a></div>
+        <div class="proof-metric"><span class="metric-context"><span class="micro-dot"></span> BATCH 512 · N = 1024</span><p class="metric-value">1.20M<span>/s</span></p><p class="metric-label">Resident batched NTT products</p><a href="#benchmarks" data-bench-target="batch">View kernel throughput</a></div>
+      </div>
+    </div>
+    <div class="research-note shell"><svg class="icon"><use href="#i-info"/></svg><p><strong>Research, not production.</strong> Measurements are recorded experiments, not live network statistics. UMBRA's reference parameters and samplers are not approved for real secrets. <a href="#security">Read the security boundary.</a></p></div>
+
+    <section class="meaning-section shell" id="meaning" aria-labelledby="meaning-title">
+      <div class="meaning-copy"><p class="eyebrow"><span class="small-line"></span> THE MEANING OF UMBRA</p><h2 id="meaning-title">Where light<br>cannot reach<span class="accent-period">.</span></h2><p class="meaning-pronounce">umbra <span>/ˈʌm.brə/</span> · noun · Latin: shade, shadow</p><p>In an eclipse, the umbra is the innermost region of total shadow. The penumbra is partial shadow, and the antumbra begins beyond the umbra's apex. This is the inspiration for UMBRA: keep shared inputs inside the cryptographic shadow, and expose only deliberately authorized outputs.</p><p class="meaning-foot">A design metaphor for the project's goal, not a security assurance.</p></div>
+      <div class="meaning-figure panel"><div class="panel-top"><span class="panel-kicker">ANATOMY OF A SHADOW</span><span class="tag">Conceptual diagram</span></div><img src="assets/shadow-diagram.svg" alt="Light source at left, smaller opaque body at center. The inner cone of complete shadow tapers to an apex, beyond which the antumbra expands. Partial shadow lies above and below." width="840" height="368"><div class="shadow-legend"><div><i class="legend-umbra"></i><strong>Umbra</strong><span>Total shadow</span></div><div><i class="legend-penumbra"></i><strong>Penumbra</strong><span>Partial shadow</span></div><div><i class="legend-antumbra"></i><strong>Antumbra</strong><span>Beyond the apex</span></div></div></div>
+    </section>
+    <div class="shell acronym-band" aria-label="Unified Modular Bootstrapping and Ring-Lattice Acceleration"><div class="acronym-item"><span>UM</span><strong>Unified Modular</strong><small>Interchangeable backends</small></div><div class="acronym-item"><span>B</span><strong>Bootstrapping</strong><small>Refresh encrypted computation</small></div><div class="acronym-item"><span>R</span><strong>Ring-Lattice</strong><small>RLWE / LWE mathematics</small></div><div class="acronym-item"><span>A</span><strong>Acceleration</strong><small>GPU and CUDA research</small></div></div>
+
+    <section class="section shell" id="architecture" aria-labelledby="architecture-title">
+      <div class="section-heading split-heading"><div><p class="eyebrow"><span class="small-line"></span> THE IDEA</p><h2 id="architecture-title">Privacy beyond<br>individual state.</h2></div><p>Midnight provides private state and selective disclosure through zero-knowledge proofs. UMBRA explores the missing layer: computation over <strong>shared, multi-party encrypted data</strong> without handing a GPU worker a decryption key.</p></div>
+      <div class="architecture-panel panel">
+        <div class="panel-top"><span class="panel-kicker"><svg class="icon"><use href="#i-grid"/></svg> TARGET SYSTEM ARCHITECTURE</span><span class="tag tag-planned">Proposed integration</span></div>
+        <div class="architecture-rail" aria-label="Select an architecture stage">
+          <button class="arch-stage" data-stage="0" type="button" aria-pressed="true"><span class="arch-emblem"><svg class="icon"><use href="#i-lock"/></svg></span><span class="stage-index">01 / CLIENT</span><strong>Commit</strong><small>Encrypted inputs</small><span class="stage-state">Bridge design</span></button>
+          <div class="arch-connector" aria-hidden="true"><span></span></div>
+          <button class="arch-stage" data-stage="1" type="button" aria-pressed="false"><span class="arch-emblem chip-emblem"><svg class="icon"><use href="#i-chip"/></svg></span><span class="stage-index">02 / UMBRA</span><strong>Compute</strong><small>Off-chain FHE</small><span class="stage-state tested">GPU tested</span></button>
+          <div class="arch-connector" aria-hidden="true"><span></span></div>
+          <button class="arch-stage" data-stage="2" type="button" aria-pressed="false"><span class="arch-emblem"><svg class="icon"><use href="#i-chain"/></svg></span><span class="stage-index">03 / MIDNIGHT</span><strong>Settle</strong><small>Result commitments</small><span class="stage-state">Bridge design</span></button>
+        </div>
+        <div class="arch-detail" aria-live="polite" id="arch-detail"><div><p class="mono muted" id="arch-detail-kicker">STAGE 01 · PLANNED BRIDGE</p><h3 id="arch-detail-title">Keep ciphertexts off-chain.</h3></div><p id="arch-detail-copy">Client applications would encrypt inputs and submit a content commitment and job definition. Large ciphertexts stay off-chain. Binding encrypted inputs to eligibility proofs remains an open integration task.</p></div>
+      </div>
+      <div class="processor-feature"><img src="assets/processor.webp" alt="Concept render of an obsidian processor with a luminous ring-lattice eclipse core" width="1400" height="788" loading="lazy"><div><p class="eyebrow"><span class="small-line"></span> THE COMPUTE LAYER</p><h3>Mathematics in the shadow.</h3><p>A modular FHE coprocessor design built around ring-lattice arithmetic and GPU acceleration. The black core symbolizes encrypted data; the luminous traces represent computation on it.</p><span class="mono muted">ORIGINAL CONCEPT ART · NOT A PHYSICAL PRODUCT</span></div></div>
+      <div class="principle-strip"><div><svg class="icon"><use href="#i-lock"/></svg><h3>Data stays encrypted</h3><p>FHE evaluates functions over ciphertexts. The intended worker interface receives evaluation keys, not client secrets.</p></div><div><svg class="icon"><use href="#i-chip"/></svg><h3>GPU-native research</h3><p>Resident keys, concurrency, fused NTT, and measured throughput guide the custom CUDA path.</p></div><div><svg class="icon"><use href="#i-shield"/></svg><h3>Verify the boundary</h3><p>Midnight commitments would bind jobs and results. Execution verification and threshold keys are still research problems.</p></div></div>
+    </section>
+
+    <section class="section benchmark-section" id="benchmarks" aria-labelledby="bench-title">
+      <div class="shell"><div class="section-heading split-heading"><div><p class="eyebrow"><span class="small-line"></span> PERFORMANCE LAB</p><h2 id="bench-title">Measured,<br>not marketed.</h2></div><p>Explore real results from RTX 3090 hardware experiments. Every run below has a linked evidence record; compare like-for-like workloads and keep kernel timing separate from end-to-end cost.</p></div>
+        <div class="bench-panel panel">
+          <div class="panel-top bench-panel-top"><div><span class="panel-kicker"><svg class="icon"><use href="#i-signal"/></svg> RECORDED EXPERIMENTS</span><span class="panel-sub">Evidence snapshot · December 2, 2026</span></div><div class="bench-controls"><button class="button button-quiet" id="download-data" type="button"><svg class="icon"><use href="#i-download"/></svg> CSV</button><span class="tag tag-tested"><span class="status-dot"></span> Correctness gates passed</span></div></div>
+          <div class="bench-tabs" role="tablist" aria-label="Benchmark experiments"><button id="tab-auction" role="tab" aria-selected="true" aria-controls="bench-view" tabindex="0" data-tab="auction">Silent Gavel</button><button id="tab-fhe" role="tab" aria-selected="false" aria-controls="bench-view" tabindex="-1" data-tab="fhe">TFHE-rs latency</button><button id="tab-ntt" role="tab" aria-selected="false" aria-controls="bench-view" tabindex="-1" data-tab="ntt">Fused NTT</button><button id="tab-batch" role="tab" aria-selected="false" aria-controls="bench-view" tabindex="-1" data-tab="batch">Batched NTT</button></div>
+          <div id="bench-view" role="tabpanel" aria-labelledby="tab-auction" tabindex="0">
+            <div class="bench-content" id="bench-content">
+              <div class="chart-area"><p class="mono muted">GPU THROUGHPUT · AUCTIONS / SECOND</p><h3>Independent auction workers</h3><p class="chart-sub">Eight encrypted bids + reserve per job; single RTX 3090, host inputs.</p><div class="static-chart" aria-label="Recorded GPU auctions per second for 1, 2, 4, 8, and 16 workers"><div class="static-column" style="--bar:49.15%"><span>0.983</span><i></i><small>1</small></div><div class="static-column" style="--bar:69.95%"><span>1.399</span><i></i><small>2</small></div><div class="static-column" style="--bar:83.75%"><span>1.675</span><i></i><small>4</small></div><div class="static-column selected" style="--bar:88.8%"><span>1.776</span><i></i><small>8</small></div><div class="static-column" style="--bar:85.95%"><span>1.719</span><i></i><small>16</small></div></div><p class="chart-foot">Concurrent workers · Best CPU row: 0.0915 auctions/s</p></div>
+              <aside class="chart-insight"><span class="mono muted">SATURATION POINT</span><div class="insight-big">1.776 <span>auctions/s</span></div><h4>8 concurrent workers</h4><p>16 workers reduced throughput while increasing per-job latency. Peak GPU throughput was 19.4× the best same-machine CPU row.</p><a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/pr3-acceptance.md">Read acceptance report</a></aside>
+            </div>
+            <div id="bench-detail" class="bench-detail"><noscript><p>Enable JavaScript to select individual results and switch experiments. Full results are available in the linked evidence records.</p></noscript></div>
+          </div>
+          <div class="bench-disclaimer"><svg class="icon"><use href="#i-info"/></svg><p id="bench-note">Silent Gavel benchmarks are offline, synthetic-input TFHE-rs runs. Auction throughput excludes key setup, client encryption, final decryption, and chain/network work. GPU and CPU used the same host with the LLM server off.</p></div>
+        </div>
+        <div class="bench-legend"><span><svg class="icon"><use href="#i-book"/></svg> Reproducible evidence, raw logs, pinned versions</span><a href="https://github.com/Kshot3000/UMBRA/tree/main/docs/evidence">Browse all evidence</a></div>
+      </div>
+    </section>
+
+    <section class="section shell" id="silent-gavel" aria-labelledby="gavel-title">
+      <div class="section-heading split-heading"><div><p class="eyebrow"><span class="small-line"></span> FIRST RESEARCH WORKLOAD</p><h2 id="gavel-title">Silent Gavel<span class="accent-period">.</span></h2></div><p>What if an auction could determine the highest qualifying bid without exposing every losing bid? UMBRA's standalone TFHE-rs experiment exercises this exact winner-selection workload on encrypted inputs.</p></div>
+      <div class="demo-panel panel">
+        <div class="demo-description"><div class="demo-art" aria-hidden="true"><img src="assets/auction.svg" width="300" height="210" alt=""><span class="demo-art-caption mono">8 INPUTS / 7 COMPARISONS</span></div><span class="tag tag-tested">Offline FHE benchmark</span><h3>Reveal the outcome,<br>not the inputs.</h3><p>The greatest bid at or above the reserve wins; ties favor the earliest accepted slot. The benchmark decrypts only in a fixture harness to check the result.</p><a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/backends/tfhe-rs/README.md#silent-gavel-gpu-load-test">View benchmark implementation</a><div class="demo-note"><svg class="icon"><use href="#i-info"/></svg> The browser demo is a cleartext teaching simulation. It does not encrypt data, run CUDA, or connect to Midnight.</div></div>
+        <div class="demo-interface"><div class="demo-head"><div><p class="mono muted">INTERACTIVE EXAMPLE</p><h3>Run the auction rule</h3></div><span class="tag">Local simulation</span></div><p class="demo-instructions">Choose a sample or edit the synthetic bid values. Slots are ordered by acceptance.</p><div class="preset-row" aria-label="Example presets"><button type="button" data-preset="normal" aria-pressed="true">Highest bid</button><button type="button" data-preset="tie" aria-pressed="false">Tie</button><button type="button" data-preset="none" aria-pressed="false">No winner</button></div>
+          <form id="auction-form"><div class="bid-grid"><label>Slot 01<input data-bid type="number" value="76" min="0" max="9999" step="1" required></label><label>Slot 02<input data-bid type="number" value="92" min="0" max="9999" step="1" required></label><label>Slot 03<input data-bid type="number" value="54" min="0" max="9999" step="1" required></label><label>Slot 04<input data-bid type="number" value="85" min="0" max="9999" step="1" required></label><label>Slot 05<input data-bid type="number" value="63" min="0" max="9999" step="1" required></label><label>Slot 06<input data-bid type="number" value="70" min="0" max="9999" step="1" required></label><label>Slot 07<input data-bid type="number" value="37" min="0" max="9999" step="1" required></label><label>Slot 08<input data-bid type="number" value="81" min="0" max="9999" step="1" required></label></div><div class="demo-run"><label class="reserve-label">Minimum reserve <input id="reserve" type="number" min="0" max="9999" step="1" value="60" required></label><button type="submit" class="button button-primary" id="evaluate-auction" disabled>Evaluate example</button></div></form><noscript><p class="demo-instructions">Enable JavaScript to run this local simulation.</p></noscript>
+          <div id="auction-result" class="auction-result" role="status" aria-live="polite"><div class="result-icon"><svg class="icon"><use href="#i-cube"/></svg></div><div><span class="mono muted">OUTPUT · READY</span><p>Evaluate the sample bids to show the winning slot and price.</p></div></div>
+        </div>
+      </div>
+      <div class="applications"><div><span class="mono muted">POTENTIAL APPLICATIONS</span><h3>Beyond the auction.</h3></div><div><svg class="icon"><use href="#i-grid"/></svg><strong>Private order books</strong><span>Encrypted matching research</span></div><div><svg class="icon"><use href="#i-chip"/></svg><strong>Confidential inference</strong><span>Future shared computation</span></div><div><svg class="icon"><use href="#i-lock"/></svg><strong>Encrypted shared records</strong><span>Multi-party data workflows</span></div></div>
+    </section>
+
+    <section class="section roadmap-section" id="roadmap" aria-labelledby="roadmap-title"><div class="shell">
+      <div class="section-heading split-heading"><div><p class="eyebrow"><span class="small-line"></span> ENGINEERING ROADMAP</p><h2 id="roadmap-title">Built in the open.</h2></div><p>Four phases, explicit milestones, and reproducible acceptance criteria. Phase 2 is in progress; the protocol, network, and on-chain bridge are not deployed.</p></div>
+      <div class="roadmap-track">
+        <article class="phase phase-complete"><div class="phase-marker"><svg class="icon"><use href="#i-check"/></svg></div><div class="phase-content"><span class="tag tag-tested">Implemented &amp; tested</span><p class="mono muted">PHASE 01</p><h3>Mathematical foundations</h3><p>Rust CPU reference; RLWE/LWE, NTT, ring multiplication, sample extraction, noise estimates and backend traits.</p><a href="https://github.com/Kshot3000/UMBRA/tree/main/crates/umbra-core">Explore umbra-core</a></div></article>
+        <article class="phase phase-active"><div class="phase-marker"><svg class="icon"><use href="#i-chip"/></svg></div><div class="phase-content"><span class="tag tag-active">In progress</span><p class="mono muted">PHASE 02</p><h3>CUDA &amp; benchmarks</h3><p>TFHE-rs experiments and a custom fused negacyclic NTT kernel are measured. A resident batched NTT probe and CPU LWE key switching now pass gates; the custom PBS external product and blind rotation remain open.</p><a href="https://github.com/Kshot3000/UMBRA/blob/main/docs/HERMES_BRIEF.md">Hardware research brief</a></div></article>
+        <article class="phase"><div class="phase-marker"><svg class="icon"><use href="#i-grid"/></svg></div><div class="phase-content"><span class="tag tag-planned">Planned</span><p class="mono muted">PHASE 03</p><h3>Crypto-agile abstraction</h3><p>Versioned parameter sets, RNS limbs, hardened randomness and sampling, shared known-answer tests and security estimation.</p><a href="https://github.com/Kshot3000/UMBRA/blob/main/docs/LATTICE_THREAT_MODEL.md">Read threat model</a></div></article>
+        <article class="phase"><div class="phase-marker"><svg class="icon"><use href="#i-chain"/></svg></div><div class="phase-content"><span class="tag tag-planned">Planned</span><p class="mono muted">PHASE 04</p><h3>Midnight coprocessor</h3><p>Compact commitment bridge, worker daemon, asynchronous settlement, verifiable execution and an encrypted Silent Gavel demonstration.</p><a href="https://github.com/Kshot3000/UMBRA/blob/main/docs/ROADMAP.md">Read full roadmap</a></div></article>
+      </div>
+      <div class="milestone-note"><div class="milestone-icon"><svg class="icon"><use href="#i-check"/></svg></div><div><p class="mono muted">LATEST MERGED RESEARCH · U4 STEP 1</p><h3>LWE key switching implemented.</h3><p>The CPU reference now switches a 1024-dimensional sample to a 512-dimensional target secret. The 200-trial seeded noise probe and correctness gates passed at teaching parameters. External product and blind rotation are next; no production security level is claimed.</p></div><a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/claude-u4.md">Read U4 evidence</a></div>
+    </div></section>
+    <section class="section shell dev-section" id="developers" aria-labelledby="dev-title"><div class="section-heading split-heading"><div><p class="eyebrow"><span class="small-line"></span> DEVELOPERS &amp; RESEARCHERS</p><h2 id="dev-title">Build the next<br>compute layer.</h2></div><p>Start with the portable Rust workspace. Reproduce the GPU experiments separately with the documented Linux/WSL2 CUDA environment. Contributions should preserve correctness first.</p></div>
+      <div class="dev-layout"><div class="terminal-panel panel"><div class="terminal-head"><span><svg class="icon"><use href="#i-terminal"/></svg> CPU reference quickstart</span><button type="button" id="copy-code" class="button button-quiet"><svg class="icon"><use href="#i-copy"/></svg> Copy</button></div><pre id="quickstart"><code><span class="code-comment"># Clone the open-source workspace</span>
+git clone https://github.com/Kshot3000/UMBRA.git
+cd UMBRA
+
+<span class="code-comment"># Run correctness tests</span>
+cargo test --workspace
+
+<span class="code-comment"># Run the local toy FHE demo</span>
+cargo run -p umbra-node</code></pre><div class="terminal-footer">MIT licensed · Rust toolchain · CPU reference; no CUDA required</div><p class="copy-feedback" id="copy-feedback" role="status" aria-live="polite"></p></div><div class="repo-modules"><a href="https://github.com/Kshot3000/UMBRA/tree/main/crates/umbra-core"><span class="module-icon"><svg class="icon"><use href="#i-grid"/></svg></span><div><strong>umbra-core</strong><small>Reference lattice mathematics</small></div><span class="module-tag">CPU</span></a><a href="https://github.com/Kshot3000/UMBRA/tree/main/crates/umbra-cuda"><span class="module-icon"><svg class="icon"><use href="#i-chip"/></svg></span><div><strong>umbra-cuda</strong><small>Feature-gated fused &amp; batched NTT</small></div><span class="module-tag">CUDA</span></a><a href="https://github.com/Kshot3000/UMBRA/tree/main/crates/umbra-node"><span class="module-icon"><svg class="icon"><use href="#i-terminal"/></svg></span><div><strong>umbra-node</strong><small>Local demonstrator, not a daemon</small></div><span class="module-tag">DEMO</span></a><a href="https://github.com/Kshot3000/UMBRA/tree/main/crates/umbra-midnight"><span class="module-icon"><svg class="icon"><use href="#i-chain"/></svg></span><div><strong>umbra-midnight</strong><small>Commit / compute / settle bridge types</small></div><span class="module-tag">DRAFT</span></a></div></div>
+      <div class="resource-links"><a href="https://github.com/Kshot3000/UMBRA/blob/main/backends/tfhe-rs/README.md"><svg class="icon"><use href="#i-signal"/></svg><span><strong>Benchmark setup</strong><small>TFHE-rs GPU / CPU harness</small></span></a><a href="https://github.com/Kshot3000/UMBRA/blob/main/docs/ARCHITECTURE_CRITIQUE.md"><svg class="icon"><use href="#i-book"/></svg><span><strong>Architecture critique</strong><small>Design tradeoffs and bottlenecks</small></span></a><a href="https://github.com/Kshot3000/UMBRA/issues"><svg class="icon"><use href="#i-github"/></svg><span><strong>Contribute</strong><small>Discuss or report an issue</small></span></a></div>
+    </section>
+    <section id="security" class="shell security-section" aria-labelledby="security-title"><div class="security-panel panel"><div class="security-header"><div class="security-icon"><svg class="icon"><use href="#i-shield"/></svg></div><div><p class="mono">SECURITY BOUNDARY</p><h2 id="security-title">Trust must be earned.</h2><p>This is experimental software with no production security or network-deployment claim. Do not use the reference implementation to protect real data.</p></div></div><div class="security-grid"><div><strong>Not hardened</strong><p>Teaching parameters, deterministic non-cryptographic randomness, and non-constant-time sampling.</p></div><div><strong>Not decentralized yet</strong><p>Threshold key generation, decryption, worker economics, and malicious-worker verification are unsolved.</p></div><div><strong>Not on-chain yet</strong><p>No deployed UMBRA Compact contract. Hash commitments alone do not prove correct FHE execution.</p></div></div><a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/docs/LATTICE_THREAT_MODEL.md">Read the lattice threat model</a></div></section>
+    <section class="closing shell"><div><p class="eyebrow"><span class="small-line"></span> OPEN RESEARCH. OPEN CODE.</p><h2>Make privacy <span>computable.</span></h2><p>Help bring encrypted shared computation closer to Midnight.</p></div><a href="https://github.com/Kshot3000/UMBRA" class="button button-primary"><svg class="icon"><use href="#i-github"/></svg> Explore UMBRA on GitHub</a></section>
+  </main>
+  <footer class="footer"><div class="shell footer-inner"><div><a href="#top" class="brand"><img src="assets/umbra-mark.svg" alt="" width="36" height="36"><span>UMBRA<span class="brand-sub">FHE RESEARCH</span></span></a><p>Open-source research for the Midnight ecosystem.<br>Independent project, not an official Midnight product.</p></div><div class="footer-links"><a href="https://github.com/Kshot3000/UMBRA">Source</a><a href="https://github.com/Kshot3000/UMBRA/blob/main/LICENSE">MIT license</a><a href="https://github.com/Kshot3000/UMBRA/blob/main/docs/ROADMAP.md">Roadmap</a><a href="#top">Back to top</a></div><div class="footer-meta"><span class="tag tag-planned">Research prototype</span><p>Evidence snapshot: Dec 2, 2026<br>Based on repository <a href="https://github.com/Kshot3000/UMBRA/commit/e8fc622249aae981a9983b7f049aaaf62ef346d1">e8fc622</a></p></div></div></footer>
+</body>
+</html>
