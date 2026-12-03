@@ -9,3 +9,4 @@ description = "UMBRA worker daemon stub. Phase 1 binary runs a local encrypt -> 
 umbra-core = { path = "../umbra-core" }
 umbra-cuda = { path = "../umbra-cuda" }
 umbra-midnight = { path = "../umbra-midnight" }
+sha2 = "0.10"
