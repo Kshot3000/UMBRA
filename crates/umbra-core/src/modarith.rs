@@ -64,7 +64,11 @@ pub fn invmod(a: u64, q: u64) -> u64 {
 pub fn centred(a: u64, q: u64) -> i64 {
     let a = a % q;
     if a > q / 2 {
-        a as i64 - q as i64
+        // Widened to i128: for q in (2^63, 2^64) the plain i64
+        // subtraction overflows (panic in debug; release only wraps to
+        // the right answer by coincidence). The result always lies in
+        // (-q/2, q/2], which fits i64 for any q < 2^64.
+        (a as i128 - q as i128) as i64
     } else {
         a as i64
     }
@@ -139,6 +143,19 @@ mod tests {
         assert_eq!(submod(0, Q_BIG - 1, Q_BIG), 1);
         assert_eq!(submod(1, 2, Q_BIG), Q_BIG - 1);
         assert_eq!(submod(Q_BIG - 1, Q_BIG - 1, Q_BIG), 0);
+    }
+
+    #[test]
+    fn centred_near_i64_boundary() {
+        // Regression (same overflow class as add_sub_near_u64_max_modulus):
+        // for q in (2^63, 2^64) and a in (q/2, 2^63), `a as i64 - q as i64`
+        // overflows i64 — panic in debug builds; release wraps to the
+        // correct value only by two's-complement coincidence. centred
+        // needs no primality, so a composite q is a valid test input.
+        const Q_BIG: u64 = (1u64 << 63) + 100;
+        assert_eq!(centred(Q_BIG / 2 + 10, Q_BIG), -((Q_BIG / 2 - 10) as i64));
+        assert_eq!(centred(Q_BIG - 1, Q_BIG), -1);
+        assert_eq!(centred(5, Q_BIG), 5);
     }
 
     #[test]
