@@ -1,0 +1,150 @@
+UMBRA remediation — LOCAL verification record
+date: 2026-12-03T11:02:29Z
+machine: Muse VM (CPU-only, no CUDA device) — NOT the alien test seat
+tree: branch claude/sol-remediation (pre-commit working tree)
+=== cargo test --workspace (default features) ===
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running unittests src/lib.rs (target/debug/deps/umbra_core-19f89789edaf0c32)
+
+running 42 tests
+test lwe::tests::gadget_decompose_reconstructs_exactly ... ok
+test lwe::tests::extraction_of_constant_only_message ... ok
+test lwe::tests::extraction_recovers_the_constant_bit ... ok
+test lwe::tests::lwe_add_decrypts_to_xor_and_noise_grows ... ok
+test lwe::tests::lwe_encrypt_decrypt_roundtrip_many_trials ... ok
+test lwe::tests::lwe_scalar_mul_odd_and_even ... ok
+test modarith::tests::add_sub_mul_roundtrip ... ok
+test modarith::tests::centred_values ... ok
+test modarith::tests::primitive_root_of_ntt_prime ... ok
+test lwe::tests::extraction_then_key_switch_chain ... ok
+test ntt::tests::ntt_mul_small_coefficients ... ok
+test ntt::tests::ntt_roundtrip_is_identity ... ok
+test ntt::tests::twist_root_has_exact_order_2n ... ok
+test params::tests::all_supported_sizes_validate ... ok
+test params::tests::cross_set_add_panics - should panic ... ok
+test params::tests::packer_roundtrip ... ok
+test params::tests::set_ids_are_stable_and_distinct ... ok
+test params::tests::v1_and_v2_coexist_and_cross_set_reads_are_rejected ... ok
+test ntt::tests::ntt_mul_equals_naive_negacyclic ... ok
+test pbs::tests::external_product_monomial_mu_rotates_the_message ... ok
+test pbs::tests::external_product_scalar_mu ... ok
+test pbs::tests::monomial_mul_matches_naive_product ... ok
+test poly::tests::add_sub_are_inverses ... ok
+test poly::tests::naive_mul_by_x_is_rotation_with_sign ... ok
+test rgsw::tests::cmux_selects_both_ways ... ok
+test rgsw::tests::external_product_noise_in_predicted_band ... ok
+test rgsw::tests::external_product_rotates_by_monomial ... ok
+test rgsw::tests::external_product_with_one_and_zero ... ok
+test lwe::tests::key_switch_noise_growth_matches_prediction_band ... ok
+test rlwe::tests::homomorphic_add_decrypts_to_xor_sum ... ok
+test rlwe::tests::noise_grows_but_stays_far_under_budget ... ok
+test rlwe::tests::scalar_mul_by_odd_and_even ... ok
+test rng::tests::deterministic_stream ... ok
+test rng::tests::gaussian_mean_and_spread_are_sane ... ok
+test rng::tests::ternary_stays_in_range ... ok
+test rns::tests::crt_roundtrip_is_exact ... ok
+test rlwe::tests::encrypt_decrypt_roundtrip_many_trials ... ok
+test rns::tests::second_prime_is_real ... ok
+test rns::tests::v2_encrypt_decrypt_roundtrip ... ok
+test lwe::tests::key_switch_roundtrip_1024_to_512 ... ok
+test rns::tests::rns_product_matches_single_limb_references ... ok
+test pbs::tests::blind_rotation_identity_and_not_end_to_end has been running for over 60 seconds
+test pbs::tests::blind_rotation_identity_and_not_end_to_end ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 233.07s
+
+     Running tests/param_agility.rs (target/debug/deps/param_agility-e2988632f0174414)
+
+running 13 tests
+test decrypt_under_the_wrong_set_panics - should panic ... ok
+test identity_includes_every_set_field ... ok
+test identity_includes_ring_degree ... ok
+test lwe_layer_rejects_a_sample_extracted_from_another_field - should panic ... ok
+test modified_parameter_version_ciphertexts_are_rejected ... ok
+test paramset_rejects_empty_limbs - should panic ... ok
+test paramset_rejects_nan_sigma - should panic ... ok
+test paramset_rejects_zero_sigma - should panic ... ok
+test rns_identity_includes_degree_and_limbs ... ok
+test cross_ring_degree_add_panics - should panic ... ok
+test external_product_rejects_cross_set_rgsw - should panic ... ok
+test backend_seam_handles_an_unregistered_modulus ... ok
+test swap_rlwe_and_rgsw_across_both_registered_sets ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running unittests src/lib.rs (target/debug/deps/umbra_cuda-daecebc01c15d84a)
+
+running 3 tests
+test tests::gpu_matches_cpu_exactly_when_device_present ... ok
+test tests::selection_matches_probe ... ok
+test tests::backend_matches_cpu_backend ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/cpu_bench.rs (target/debug/deps/umbra_cpu_bench-d20ab9ddfa954334)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/umbra_midnight-118b7f9f2cce6690)
+
+running 9 tests
+test tests::commitment_names_the_parameter_set ... ok
+test tests::commitment_is_deterministic_and_input_sensitive ... ok
+test tests::worker_rejects_a_swapped_input ... ok
+test tests::scalar_mul_job_scales_the_tally ... ok
+test tests::worker_rejects_forged_identity_with_wrong_degree ... ok
+test tests::tally_flow_runs_under_the_v2_parameter_set ... ok
+test tests::worker_rejects_mixed_ring_degrees_without_panicking ... ok
+test tests::worker_rejects_mixed_parameter_sets_and_empty_jobs ... ok
+test tests::tally_flow_end_to_end_decrypts_to_exact_sum ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src/main.rs (target/debug/deps/umbra_node-e39edb33a038fb73)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/umbra-tally-demo.rs (target/debug/deps/umbra_tally_demo-2a04990225fea679)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests umbra_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests umbra_cuda
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests umbra_midnight
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== tally demo ===
+UMBRA Phase 4 demo — Silent Gavel addition-only tally (off-chain prototype)
+params: N=1024, q=998244353, sigma=3.2, params_id=0x072e194ffb5b5b7a, backend=cpu-reference-ntt
+tally encoding: scale=q/4096, totals unambiguous up to 2047
+commit[0]: job=demo-silent-gavel-tally ring_degree=1024 params_id=0x072e194ffb5b5b7a commitment=0x1a3035e076cadd11
+commit[1]: job=demo-silent-gavel-tally ring_degree=1024 params_id=0x072e194ffb5b5b7a commitment=0x3def30d102bc78d0
+commit[2]: job=demo-silent-gavel-tally ring_degree=1024 params_id=0x072e194ffb5b5b7a commitment=0x4978931e58e10969
+commit[3]: job=demo-silent-gavel-tally ring_degree=1024 params_id=0x072e194ffb5b5b7a commitment=0x0965016872ebc260
+commit[4]: job=demo-silent-gavel-tally ring_degree=1024 params_id=0x072e194ffb5b5b7a commitment=0x191393b0932ab0eb
+settle: job=demo-silent-gavel-tally output commitment=0x6ed927554cb727b0
+attestation: worker tally-demo; op=add; inputs=[0x1a3035e076cadd11,0x3def30d102bc78d0,0x4978931e58e10969,0x0965016872ebc260,0x191393b0932ab0eb]; params_id=0x072e194ffb5b5b7a; backend=cpu-reference-ntt; commitment=placeholder-hash-not-a-proof; attestation-not-a-proof
+tally: 5 contributions -> decrypted total 397 (expected 397)
+scope: addition-only tally — no winner selection, no bid comparison, no reserve enforcement
+demo OK: commit -> compute -> settle verified end to end
+=== website tests ===
+PASS: 56 unique IDs, 84 anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission, remediation regressions.

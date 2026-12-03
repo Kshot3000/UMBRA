@@ -216,19 +216,12 @@ fn prep(
     }
     let n = params.n();
     let q = params.q();
-    let concrete = RlweParams {
-        n,
-        q,
-        primitive_root: params.primitive_root(),
-        sigma: params.sigma(),
-        // Only root material is read from this reconstruction; the set
-        // is matched to the modulus so the value stays self-consistent.
-        set: if q == RlweParams::Q2 {
-            umbra_core::params::ParamSet::v2()
-        } else {
-            umbra_core::params::ParamSet::v1()
-        },
-    };
+    // Only root material is read from this reconstruction.
+    // `reconstruct` uses the registered set when the trait values
+    // match one exactly and an honest ad-hoc set otherwise — the
+    // previous hand-rolled reconstruction silently assigned the v1
+    // set to every non-v2 modulus.
+    let concrete = RlweParams::reconstruct(n, q, params.primitive_root(), params.sigma());
     let psi = negacyclic_twist_root(&concrete);
     let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
     let scalars = [
@@ -434,10 +427,17 @@ pub fn cuda_batch_us(
 ///
 /// Key-traffic accounting (reported by the bench): one RGSW carries
 /// 2*l rows x 2 components = 12 polynomials = 12 * N * 4 bytes on
-/// device (49,152 B at N = 1024). In this per-call shape the rows are
-/// uploaded with every product; the batched-throughput shape
-/// (`gpu_external_product_batch`) amortises one key across many
-/// ciphertexts, which is the coprocessor's real workload.
+/// device (49,152 B of DISTINCT key data at N = 1024). In this
+/// per-call shape the rows are uploaded with every product — and the
+/// batched shape (`gpu_external_product_batch`) does the same: it
+/// clones the shared rows into the pair list once per ciphertext, so
+/// a batch of E ciphertexts uploads E copies of the key (E = 512 at
+/// N = 1024 is 25,165,824 B of uploads for 49,152 B of distinct key
+/// data). Only the resident API (`ResidentKey`, U4R) uploads the key
+/// once and reuses it across products. (Corrected under
+/// SOL-UMBRA-04: an earlier version of this comment claimed the
+/// batched shape amortised one key across the batch. It does not;
+/// the measured timings were never affected.)
 #[cfg(feature = "cuda")]
 pub fn gpu_external_product(
     params: &umbra_core::params::RlweParams,
@@ -458,17 +458,17 @@ pub fn gpu_external_product_batch(
     rgsw: &umbra_core::RgswCiphertext,
 ) -> Result<Vec<umbra_core::RlweCiphertext>, CudaError> {
     use umbra_core::params::LatticeParams;
-    let levels = rgsw.rows.len();
+    let levels = rgsw.rows().len();
     let per_ep = 4 * levels;
     let mut pairs: Vec<(Poly, Poly)> = Vec::with_capacity(per_ep * cts.len());
     for ct in cts {
-        let a_digits = umbra_core::decompose_poly(&ct.a, &rgsw.gadget);
-        let b_digits = umbra_core::decompose_poly(&ct.b, &rgsw.gadget);
-        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
-            pairs.push((b_digits[j].clone(), w.a.clone()));
-            pairs.push((b_digits[j].clone(), w.b.clone()));
-            pairs.push((a_digits[j].clone(), z.a.clone()));
-            pairs.push((a_digits[j].clone(), z.b.clone()));
+        let a_digits = umbra_core::decompose_poly(ct.a(), rgsw.gadget());
+        let b_digits = umbra_core::decompose_poly(ct.b(), rgsw.gadget());
+        for (j, (z, w)) in rgsw.rows().iter().enumerate() {
+            pairs.push((b_digits[j].clone(), w.a().clone()));
+            pairs.push((b_digits[j].clone(), w.b().clone()));
+            pairs.push((a_digits[j].clone(), z.a().clone()));
+            pairs.push((a_digits[j].clone(), z.b().clone()));
         }
     }
     let products = cuda_poly_mul_batch(params, &pairs)?;
@@ -484,11 +484,11 @@ pub fn gpu_external_product_batch(
             qa = qa.add(&products[base + 4 * j + 2]);
             qb = qb.add(&products[base + 4 * j + 3]);
         }
-        out.push(umbra_core::RlweCiphertext {
-            a: pa.sub(&qa),
-            b: pb.sub(&qb),
-            params_id: cts[e].params_id,
-        });
+        out.push(umbra_core::RlweCiphertext::new(
+            pa.sub(&qa),
+            pb.sub(&qb),
+            cts[e].params_id(),
+        ));
     }
     Ok(out)
 }
@@ -580,8 +580,8 @@ impl ResidentKey {
     fn flatten(rgsws: &[&umbra_core::RgswCiphertext], n: usize) -> Vec<u32> {
         let mut flat = Vec::with_capacity(rgsws.len() * 12 * n);
         for rg in rgsws {
-            for (z, w) in &rg.rows {
-                for p in [&w.a, &w.b, &z.a, &z.b] {
+            for (z, w) in rg.rows() {
+                for p in [w.a(), w.b(), z.a(), z.b()] {
                     flat.extend(p.as_slice().iter().map(|&x| x as u32));
                 }
             }
@@ -596,7 +596,7 @@ impl ResidentKey {
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
         let flat = Self::flatten(&[rgsw], params.n());
-        Self::create(params, flat, rgsw.rows.len(), 1, rgsw.gadget)
+        Self::create(params, flat, rgsw.rows().len(), 1, *rgsw.gadget())
     }
 
     /// Resident workspace holding a whole bootstrapping key: all
@@ -608,12 +608,12 @@ impl ResidentKey {
         bsk: &umbra_core::pbs::BootstrappingKey,
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
-        let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus.len() * 2);
-        all.extend(bsk.plus.iter());
-        all.extend(bsk.minus.iter());
-        let levels = bsk.plus.first().map(|r| r.rows.len()).unwrap_or(0);
+        let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus().len() * 2);
+        all.extend(bsk.plus().iter());
+        all.extend(bsk.minus().iter());
+        let levels = bsk.plus().first().map(|r| r.rows().len()).unwrap_or(0);
         let flat = Self::flatten(&all, params.n());
-        Self::create(params, flat, levels, all.len(), bsk.gadget)
+        Self::create(params, flat, levels, all.len(), *bsk.gadget())
     }
 
     /// Number of RGSWs held resident.
@@ -655,8 +655,8 @@ impl ResidentKey {
         let n = params.n();
         // Digit decomposition uses the resident key's own gadget,
         // stored at construction from the source ciphertexts.
-        let a_digits = umbra_core::decompose_poly(&ct.a, &self.gadget);
-        let b_digits = umbra_core::decompose_poly(&ct.b, &self.gadget);
+        let a_digits = umbra_core::decompose_poly(ct.a(), &self.gadget);
+        let b_digits = umbra_core::decompose_poly(ct.b(), &self.gadget);
         let mut digits: Vec<u32> = Vec::with_capacity(2 * self.levels * n);
         for p in b_digits.iter().chain(a_digits.iter()) {
             digits.extend(p.as_slice().iter().map(|&x| x as u32));
@@ -689,11 +689,11 @@ impl ResidentKey {
             qa = qa.add(&products[4 * j + 2]);
             qb = qb.add(&products[4 * j + 3]);
         }
-        Ok(umbra_core::RlweCiphertext {
-            a: pa.sub(&qa),
-            b: pb.sub(&qb),
-            params_id: ct.params_id,
-        })
+        Ok(umbra_core::RlweCiphertext::new(
+            pa.sub(&qa),
+            pb.sub(&qb),
+            ct.params_id(),
+        ))
     }
 
     /// External product against resident RGSW 0 (single-key shape).
@@ -736,18 +736,18 @@ pub fn gpu_blind_rotate_resident(
     assert_eq!(lwe_ct.a.len(), dim, "BSK / ciphertext dimension mismatch");
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
     let lut_poly = Poly::new(lut.iter().map(|&b| b as u64).collect(), q);
-    let mut acc = umbra_core::RlweCiphertext {
-        a: Poly::zero(n, q),
-        b: lut_poly.scalar_mul(params.delta() as i64),
-        params_id: params.set_id(),
-    };
+    let mut acc = umbra_core::RlweCiphertext::new(
+        Poly::zero(n, q),
+        lut_poly.scalar_mul(params.delta() as i64),
+        params.identity(),
+    );
     acc = ct_monomial_mul(&acc, -(b_sw as i64));
     let sub = |x: &umbra_core::RlweCiphertext, y: &umbra_core::RlweCiphertext| {
-        umbra_core::RlweCiphertext {
-            a: x.a.sub(&y.a),
-            b: x.b.sub(&y.b),
-            params_id: x.params_id,
-        }
+        umbra_core::RlweCiphertext::new(
+            x.a().sub(y.a()),
+            x.b().sub(y.b()),
+            x.params_id(),
+        )
     };
     for (i, &ai) in a_sw.iter().enumerate() {
         if ai == 0 {
@@ -836,8 +836,8 @@ mod tests {
     fn backend_matches_cpu_backend() {
         let params = RlweParams::new(1024);
         let mut rng = Rng::from_seed(3);
-        let a = random_poly(&mut rng, 1024, params.q);
-        let b = random_poly(&mut rng, 1024, params.q);
+        let a = random_poly(&mut rng, 1024, params.q());
+        let b = random_poly(&mut rng, 1024, params.q());
         assert_eq!(
             CudaBackend::default().poly_mul(&params, &a, &b),
             CpuNtt.poly_mul(&params, &a, &b)
@@ -889,8 +889,8 @@ mod tests {
         for n in [1024usize, 2048, 4096] {
             let params = RlweParams::new(n);
             for case in 0..3 {
-                let a = random_poly(&mut rng, n, params.q);
-                let b = random_poly(&mut rng, n, params.q);
+                let a = random_poly(&mut rng, n, params.q());
+                let b = random_poly(&mut rng, n, params.q());
                 let gpu = cuda_poly_mul(&params, &a, &b).unwrap_or_else(|e| {
                     panic!("N={n} case {case}: forced CUDA call failed: {e:?}")
                 });
@@ -898,7 +898,7 @@ mod tests {
             }
             // Small-coefficient pattern: a twist sign error shows up here.
             let sparse = |rng: &mut Rng| {
-                Poly::new((0..n).map(|_| rng.next_below(3)).collect::<Vec<_>>(), params.q)
+                Poly::new((0..n).map(|_| rng.next_below(3)).collect::<Vec<_>>(), params.q())
             };
             let a = sparse(&mut rng);
             let b = sparse(&mut rng);

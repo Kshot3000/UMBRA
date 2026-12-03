@@ -31,16 +31,40 @@
 //! the PBS machinery, not a security claim.
 
 use crate::lwe::{gadget_decompose, GadgetParams};
-use crate::params::{LatticeParams, NttBackend, RlweParams};
+use crate::params::{NttBackend, RlweParams};
 use crate::poly::Poly;
 use crate::rlwe::{encrypt_raw_poly, RlweCiphertext, SecretKey};
 use crate::rng::Rng;
 
 /// An RGSW ciphertext: `levels` pairs (z_j, w_j) as described above.
+/// Fields are crate-private (SOL-UMBRA-01): construction goes through
+/// `rgsw_encrypt` or `new`, which check the row count against the
+/// gadget, so a ciphertext cannot be assembled with rows and gadget
+/// disagreeing.
 #[derive(Clone, Debug)]
 pub struct RgswCiphertext {
-    pub rows: Vec<(RlweCiphertext, RlweCiphertext)>,
-    pub gadget: GadgetParams,
+    pub(crate) rows: Vec<(RlweCiphertext, RlweCiphertext)>,
+    pub(crate) gadget: GadgetParams,
+}
+
+impl RgswCiphertext {
+    pub fn new(rows: Vec<(RlweCiphertext, RlweCiphertext)>, gadget: GadgetParams) -> Self {
+        assert_eq!(
+            rows.len(),
+            gadget.levels,
+            "RGSW row count must equal the gadget level count"
+        );
+        Self { rows, gadget }
+    }
+
+    /// The (z_j, w_j) row pairs, one per gadget level.
+    pub fn rows(&self) -> &[(RlweCiphertext, RlweCiphertext)] {
+        &self.rows
+    }
+
+    pub fn gadget(&self) -> &GadgetParams {
+        &self.gadget
+    }
 }
 
 /// Encrypt the polynomial `mu` in RGSW form under `sk`.
@@ -123,7 +147,7 @@ fn zero_ct(params: &RlweParams) -> RlweCiphertext {
     RlweCiphertext {
         a: z.clone(),
         b: z,
-        params_id: params.set_id(),
+        params_id: params.identity(),
     }
 }
 
@@ -136,6 +160,27 @@ pub fn external_product<B: NttBackend>(
     ct: &RlweCiphertext,
     rgsw: &RgswCiphertext,
 ) -> RlweCiphertext {
+    // Compatibility is enforced, not assumed (SOL-UMBRA-01): the
+    // input ciphertext and every RGSW row must have been made under
+    // exactly `params` — a cross-parameter external product panics
+    // here rather than computing across parameter sets.
+    assert_eq!(
+        ct.params_id,
+        params.identity(),
+        "external product input was not made under these parameters"
+    );
+    for (z, w) in &rgsw.rows {
+        assert_eq!(
+            z.params_id,
+            params.identity(),
+            "RGSW row was not made under these parameters"
+        );
+        assert_eq!(
+            w.params_id,
+            params.identity(),
+            "RGSW row was not made under these parameters"
+        );
+    }
     let a_digits = decompose_poly(&ct.a, &rgsw.gadget);
     let b_digits = decompose_poly(&ct.b, &rgsw.gadget);
     let mut p = zero_ct(params);

@@ -46,7 +46,7 @@ fn main() {
     }
 
     // ---- key-traffic accounting
-    let key_polys = 4 * gadget.levels; // 2 rows x 2 components x levels
+    let key_polys = 4 * gadget.levels(); // 2 rows x 2 components x levels
     let key_bytes_device = key_polys * params.n() * 4;
     println!(
         "RGSW key material: {key_polys} polys = {key_bytes_device} device bytes (u32) per external product (per-call shape re-uploads it; batched shape amortises one upload across the batch)"

@@ -160,15 +160,18 @@ impl NttBackend for CpuNtt {
         "cpu-reference-ntt"
     }
     fn poly_mul(&self, params: &dyn LatticeParams, a: &Poly, b: &Poly) -> Poly {
-        // Rebuild the concrete params the NTT routines need. Phase 1 only
-        // ships one parameter family, so this is exact, not a fallback.
-        let concrete = RlweParams {
-            n: params.n(),
-            q: params.q(),
-            primitive_root: params.primitive_root(),
-            sigma: params.sigma(),
-            set: crate::params::ParamSet::for_modulus(params.q()),
-        };
+        // Rebuild the concrete params the NTT routines need from the
+        // trait values. `reconstruct` uses the registered set when the
+        // values match one exactly and an honest ad-hoc set otherwise,
+        // so a foreign `LatticeParams` implementation over an
+        // unregistered NTT prime works here instead of panicking in a
+        // fixed registry (SOL-UMBRA-01).
+        let concrete = RlweParams::reconstruct(
+            params.n(),
+            params.q(),
+            params.primitive_root(),
+            params.sigma(),
+        );
         if a.len() < 16 {
             // Tiny inputs (unit tests): naive is faster and simpler.
             let _ = concrete;

@@ -45,14 +45,21 @@ pub trait LatticeParams: std::fmt::Debug {
 /// differ in any field have different ids, and the id is what
 /// ciphertexts and commitments carry so a set is never silently
 /// swapped for another.
+///
+/// SOL-UMBRA-01 remediation: the fields are private. A `ParamSet` can
+/// only be built through `new`/`v1`/`v2` (which validate their inputs
+/// and compute the id from the values), so no caller can mutate a
+/// field after construction and desynchronise the stored id from the
+/// values it names — parameter objects are immutable through their
+/// public API.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParamSet {
-    pub version: u32,
+    version: u32,
     /// RNS limbs (moduli), in order. One limb for the Phase 1 sets.
-    pub limbs: Vec<u64>,
-    pub primitive_root: u64,
-    pub sigma_bits: u64,
-    pub id: u64,
+    limbs: Vec<u64>,
+    primitive_root: u64,
+    sigma_bits: u64,
+    id: u64,
 }
 
 impl ParamSet {
@@ -74,6 +81,15 @@ impl ParamSet {
     }
 
     pub fn new(version: u32, limbs: Vec<u64>, primitive_root: u64, sigma: f64) -> Self {
+        assert!(!limbs.is_empty(), "a parameter set needs at least one limb");
+        assert!(
+            limbs.iter().all(|&l| l > 2),
+            "every limb must be a modulus > 2"
+        );
+        assert!(
+            sigma.is_finite() && sigma > 0.0,
+            "sigma must be finite and positive, got {sigma}"
+        );
         let id = Self::content_id(version, &limbs, primitive_root, sigma);
         Self {
             version,
@@ -82,6 +98,24 @@ impl ParamSet {
             sigma_bits: sigma.to_bits(),
             id,
         }
+    }
+
+    /// The content-addressed id of this set (see the type docs).
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    /// RNS limbs (moduli), in order.
+    pub fn limbs(&self) -> &[u64] {
+        &self.limbs
+    }
+
+    pub fn primitive_root(&self) -> u64 {
+        self.primitive_root
     }
 
     /// Version 1: the Phase 1 values, unchanged.
@@ -95,16 +129,27 @@ impl ParamSet {
         Self::new(2, vec![RlweParams::Q2], RlweParams::PRIMITIVE_ROOT, 3.2)
     }
 
+    /// The registered set for a known single-limb modulus, if one
+    /// exists. This is the whole registry: v1 and v2. Anything else
+    /// returns `None` — an unregistered prime is never silently
+    /// defaulted to a registered set.
+    pub fn try_for_modulus(q: u64) -> Option<Self> {
+        match q {
+            RlweParams::Q => Some(Self::v1()),
+            RlweParams::Q2 => Some(Self::v2()),
+            _ => None,
+        }
+    }
+
     /// The set for a known single-limb modulus (used where code
     /// rebuilds concrete params from trait values, e.g. `CpuNtt`).
     /// Panics on an unknown modulus — an unregistered prime must be
-    /// added as a versioned set, never silently defaulted.
+    /// added as a versioned set, never silently defaulted. Callers
+    /// that can handle unregistered moduli should use
+    /// [`RlweParams::reconstruct`] or `try_for_modulus` instead.
     pub fn for_modulus(q: u64) -> Self {
-        match q {
-            RlweParams::Q => Self::v1(),
-            RlweParams::Q2 => Self::v2(),
-            _ => panic!("no versioned parameter set for modulus {q}"),
-        }
+        Self::try_for_modulus(q)
+            .unwrap_or_else(|| panic!("no versioned parameter set for modulus {q}"))
     }
 
     pub fn sigma(&self) -> f64 {
@@ -113,14 +158,22 @@ impl ParamSet {
 }
 
 /// The concrete Phase 1 parameter set.
+///
+/// SOL-UMBRA-01 remediation: the fields are crate-private. Outside
+/// this crate the values are read through the accessors below (and
+/// the `LatticeParams` trait), and instances are built only through
+/// the validating constructors — a caller cannot mutate `n`, `q`,
+/// `sigma` or the set after construction and leave a ciphertext's
+/// recorded identity describing different parameters than the ones
+/// in force.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RlweParams {
-    pub n: usize,
-    pub q: u64,
-    pub primitive_root: u64,
-    pub sigma: f64,
+    pub(crate) n: usize,
+    pub(crate) q: u64,
+    pub(crate) primitive_root: u64,
+    pub(crate) sigma: f64,
     /// The versioned set this instance belongs to (U5 step 1).
-    pub set: ParamSet,
+    pub(crate) set: ParamSet,
 }
 
 impl Default for RlweParams {
@@ -161,8 +214,85 @@ impl RlweParams {
     }
 
     /// The content-addressed id of this instance's parameter set.
+    /// Set-level only: it does NOT include the ring degree, so it
+    /// must never be used to decide whether two ciphertexts are
+    /// compatible — that is [`RlweParams::identity`]'s job.
     pub fn set_id(&self) -> u64 {
         self.set.id
+    }
+
+    /// The versioned set this instance belongs to.
+    pub fn set(&self) -> &ParamSet {
+        &self.set
+    }
+
+    /// Full parameter identity (SOL-UMBRA-01): FNV-1a over the set id
+    /// AND every concrete cryptographic parameter of this instance —
+    /// ring degree `n`, modulus `q`, primitive root, and the sigma
+    /// bit pattern. Two `RlweParams` that differ in any of those
+    /// values have different identities, including two instances of
+    /// the same set at different ring degrees. This is the value
+    /// ciphertexts are stamped with and compatibility checks compare.
+    /// Like the set id it is a content address, not a cryptographic
+    /// commitment.
+    pub fn identity(&self) -> u64 {
+        let mut h: u64 = 14_695_981_039_346_656_037;
+        let mut mix = |bytes: &[u8]| {
+            for &b in bytes {
+                h ^= b as u64;
+                h = h.wrapping_mul(1_099_511_628_211);
+            }
+        };
+        mix(&self.set.id.to_le_bytes());
+        mix(&(self.n as u64).to_le_bytes());
+        mix(&self.q.to_le_bytes());
+        mix(&self.primitive_root.to_le_bytes());
+        mix(&self.sigma.to_bits().to_le_bytes());
+        h
+    }
+
+    /// Rebuild concrete parameters from trait values (the backend
+    /// seam: `CpuNtt`, the CUDA prep path). If (q, root, sigma) match
+    /// a registered set exactly, that set is used. Otherwise the
+    /// values are carried by an ad-hoc, unregistered version-0 set
+    /// whose id is the honest content address of the given values —
+    /// the reconstruction never panics on an unregistered modulus and
+    /// never silently aliases one to a registered set. Construction
+    /// still validates that the values support a negacyclic NTT at
+    /// `n` (see `validate`), so an unusable combination fails loudly
+    /// here rather than computing garbage downstream.
+    pub fn reconstruct(n: usize, q: u64, primitive_root: u64, sigma: f64) -> Self {
+        let set = match ParamSet::try_for_modulus(q) {
+            Some(registered)
+                if registered.primitive_root == primitive_root
+                    && registered.sigma() == sigma =>
+            {
+                registered
+            }
+            _ => ParamSet::new(0, vec![q], primitive_root, sigma),
+        };
+        Self::with_set(n, set)
+    }
+
+    /// Ring degree N (mirrors `LatticeParams::n` so callers do not
+    /// need the trait in scope for field-shaped reads).
+    pub fn n(&self) -> usize {
+        self.n
+    }
+
+    /// Prime modulus q (mirrors `LatticeParams::q`).
+    pub fn q(&self) -> u64 {
+        self.q
+    }
+
+    /// Smallest primitive root of q (mirrors `LatticeParams`).
+    pub fn primitive_root(&self) -> u64 {
+        self.primitive_root
+    }
+
+    /// Gaussian error standard deviation (mirrors `LatticeParams`).
+    pub fn sigma(&self) -> f64 {
+        self.sigma
     }
 
     /// Fail fast if the parameters cannot support a negacyclic NTT:

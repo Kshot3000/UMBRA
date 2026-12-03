@@ -152,9 +152,25 @@ pub fn lwe_encrypt_pbs_bit(
 /// evaluator ever learning s_i.
 #[derive(Clone, Debug)]
 pub struct BootstrappingKey {
-    pub plus: Vec<RgswCiphertext>,
-    pub minus: Vec<RgswCiphertext>,
-    pub gadget: GadgetParams,
+    pub(crate) plus: Vec<RgswCiphertext>,
+    pub(crate) minus: Vec<RgswCiphertext>,
+    pub(crate) gadget: GadgetParams,
+}
+
+impl BootstrappingKey {
+    /// RGSW(s_i^+) rows, one per LWE secret coefficient.
+    pub fn plus(&self) -> &[RgswCiphertext] {
+        &self.plus
+    }
+
+    /// RGSW(s_i^-) rows, one per LWE secret coefficient.
+    pub fn minus(&self) -> &[RgswCiphertext] {
+        &self.minus
+    }
+
+    pub fn gadget(&self) -> &GadgetParams {
+        &self.gadget
+    }
 }
 
 pub fn bootstrapping_keygen<B: NttBackend>(
@@ -216,6 +232,23 @@ pub fn blind_rotate<B: NttBackend>(
     let q = params.q();
     assert_eq!(lut.len(), n, "LUT must cover the ring degree");
     assert_eq!(lwe_ct.a.len(), bsk.plus.len(), "BSK / ciphertext dimension mismatch");
+    // Compatibility (SOL-UMBRA-01): every bootstrapping-key row must
+    // have been made under exactly `params` — a BSK from another
+    // parameter set is refused here, not rotated with.
+    for rgsw in bsk.plus.iter().chain(bsk.minus.iter()) {
+        for (z, w) in &rgsw.rows {
+            assert_eq!(
+                z.params_id,
+                params.identity(),
+                "bootstrapping key was not made under these parameters"
+            );
+            assert_eq!(
+                w.params_id,
+                params.identity(),
+                "bootstrapping key was not made under these parameters"
+            );
+        }
+    }
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
 
     // Accumulator: trivial encryption of delta · LUT, pre-rotated by
@@ -224,7 +257,7 @@ pub fn blind_rotate<B: NttBackend>(
     let mut acc = RlweCiphertext {
         a: Poly::zero(n, q),
         b: lut_poly.scalar_mul(params.delta() as i64),
-        params_id: params.set_id(),
+        params_id: params.identity(),
     };
     acc = ct_monomial_mul(&acc, -(b_sw as i64));
 

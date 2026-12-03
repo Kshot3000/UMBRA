@@ -46,19 +46,53 @@ pub struct SecretKey {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RlweCiphertext {
-    pub a: Poly,
-    pub b: Poly,
-    /// Content-addressed id of the parameter set this ciphertext was
-    /// made under (U5 step 1). Homomorphic operations assert matching
-    /// ids; a ciphertext read under the wrong set is rejected by
-    /// `params_match`, never silently mis-decoded.
-    pub params_id: u64,
+    pub(crate) a: Poly,
+    pub(crate) b: Poly,
+    /// Full parameter identity this ciphertext was made under
+    /// (`RlweParams::identity`: parameter set + ring degree + every
+    /// cryptographic parameter; U5 step 1 stamped the set id alone,
+    /// the SOL-UMBRA-01 remediation widened it). Homomorphic
+    /// operations assert matching ids; a ciphertext read under the
+    /// wrong parameters is rejected by `params_match`, never silently
+    /// mis-decoded.
+    pub(crate) params_id: u64,
 }
 
-/// True when this ciphertext belongs to `params`' parameter set.
-/// The rejection gate for cross-set reads.
+impl RlweCiphertext {
+    /// Build a ciphertext from its parts. The two polynomials must
+    /// live in the same ring (same degree, same modulus) — a
+    /// mismatched pair is rejected here instead of panicking later
+    /// inside an operation.
+    pub fn new(a: Poly, b: Poly, params_id: u64) -> Self {
+        assert_eq!(a.len(), b.len(), "ciphertext halves differ in ring degree");
+        assert_eq!(a.q(), b.q(), "ciphertext halves differ in modulus");
+        Self { a, b, params_id }
+    }
+
+    pub fn a(&self) -> &Poly {
+        &self.a
+    }
+
+    pub fn b(&self) -> &Poly {
+        &self.b
+    }
+
+    /// The parameter identity this ciphertext was made under.
+    pub fn params_id(&self) -> u64 {
+        self.params_id
+    }
+
+    /// Ring degree of this ciphertext's polynomials.
+    pub fn ring_degree(&self) -> usize {
+        self.a.len()
+    }
+}
+
+/// True when this ciphertext was made under exactly `params`
+/// (same set, same ring degree, same cryptographic parameters).
+/// The rejection gate for cross-parameter reads.
 pub fn params_match(ct: &RlweCiphertext, params: &RlweParams) -> bool {
-    ct.params_id == params.set_id()
+    ct.params_id == params.identity()
 }
 
 pub fn keygen(params: &RlweParams, rng: &mut Rng) -> SecretKey {
@@ -120,7 +154,7 @@ pub fn encrypt_raw_poly<B: NttBackend>(
     RlweCiphertext {
         a,
         b,
-        params_id: params.set_id(),
+        params_id: params.identity(),
     }
 }
 
@@ -149,12 +183,21 @@ pub fn encrypt<B: NttBackend>(
 }
 
 /// Phase polynomial v = b - a*s = e + delta*m (still encoded).
+/// Panics if the ciphertext was not made under `params` — decryption
+/// and every diagnostic built on the phase go through here, so a
+/// cross-parameter read fails loudly instead of mis-decoding.
 pub fn phase<B: NttBackend>(
     params: &RlweParams,
     backend: &B,
     sk: &SecretKey,
     ct: &RlweCiphertext,
 ) -> Poly {
+    assert!(
+        params_match(ct, params),
+        "ciphertext was not made under these parameters (identity {:#x} vs {:#x})",
+        ct.params_id,
+        params.identity()
+    );
     let a_s = backend.poly_mul(params, &ct.a, &sk.s);
     ct.b.sub(&a_s)
 }

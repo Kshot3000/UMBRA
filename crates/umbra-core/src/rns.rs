@@ -15,17 +15,20 @@
 //! then every set stays labelled a teaching set.
 
 use crate::modarith::invmod;
-use crate::params::{LatticeParams, NttBackend, ParamSet, RlweParams};
+use crate::params::{NttBackend, ParamSet, RlweParams};
 use crate::poly::Poly;
 
 /// A multi-limb parameter configuration: one `RlweParams` per limb.
+/// Fields are crate-private (SOL-UMBRA-01); the id is computed at
+/// construction from the limb identities and the shared ring degree.
 #[derive(Clone, Debug)]
 pub struct RnsParams {
-    pub limbs: Vec<RlweParams>,
+    pub(crate) limbs: Vec<RlweParams>,
     /// Mixed-radix inverses: inv[j] = (prod_{i<j} q_i)^{-1} mod q_j.
     mixed_radix_invs: Vec<u64>,
-    /// Content-addressed id of the configuration (hash of the limb set ids).
-    pub id: u64,
+    /// Content-addressed id of the configuration (hash of the limb
+    /// parameter identities and the ring degree).
+    pub(crate) id: u64,
 }
 
 impl RnsParams {
@@ -43,9 +46,17 @@ impl RnsParams {
             mixed_radix_invs.push(invmod((prod % q) as u64, p.q()));
             prod *= q;
         }
+        // Identity (SOL-UMBRA-01): hash each limb's FULL parameter
+        // identity (set + degree + parameters) and the shared ring
+        // degree itself — two configurations that differ in any limb
+        // parameter or in N have different ids.
         let mut h: u64 = 14_695_981_039_346_656_037;
+        for &b in &(n as u64).to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(1_099_511_628_211);
+        }
         for p in &limbs {
-            for &b in &p.set_id().to_le_bytes() {
+            for &b in &p.identity().to_le_bytes() {
                 h ^= b as u64;
                 h = h.wrapping_mul(1_099_511_628_211);
             }
@@ -55,6 +66,16 @@ impl RnsParams {
             mixed_radix_invs,
             id: h,
         }
+    }
+
+    /// The per-limb parameter objects, in order.
+    pub fn limbs(&self) -> &[RlweParams] {
+        &self.limbs
+    }
+
+    /// Content-addressed id of this configuration.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// The (v1, v2) two-limb configuration at degree `n`.
@@ -80,7 +101,14 @@ impl RnsParams {
 /// A polynomial in RNS form: one residue polynomial per limb.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RnsPoly {
-    pub limbs: Vec<Poly>,
+    pub(crate) limbs: Vec<Poly>,
+}
+
+impl RnsPoly {
+    /// The per-limb residue polynomials, in order.
+    pub fn limbs(&self) -> &[Poly] {
+        &self.limbs
+    }
 }
 
 impl RnsPoly {
@@ -200,7 +228,7 @@ mod tests {
             let psi = negacyclic_twist_root(&p);
             assert!(has_exact_order(psi, 2 * n as u64, q2));
         }
-        assert_ne!(ParamSet::v1().id, ParamSet::v2().id, "set ids must differ");
+        assert_ne!(ParamSet::v1().id(), ParamSet::v2().id(), "set ids must differ");
     }
 
     #[test]

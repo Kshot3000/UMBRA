@@ -42,4 +42,18 @@ const css = fs.readFileSync(path.join(root,'umbra.css'),'utf8');
 for(const m of css.matchAll(/url\(['"]?([^'"\)]+)['"]?\)/g)) assert(fs.existsSync(path.join(root,m[1])),`Missing CSS asset ${m[1]}`);
 assert.match(html,/cleartext teaching simulation/);assert.match(html,/id="evaluate-auction" disabled/);
 assert(!/name="bid"/.test(html),'Form must never submit bid values through a default GET');
-console.log(`PASS: ${ids.length} unique IDs, ${refs.length} anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission.`);
+// Remediation regressions (SOL-UMBRA-02/-04/-05): retired or corrected
+// claims must not return to any public surface.
+const umbraJs = fs.readFileSync(path.join(root,'umbra.js'),'utf8');
+const labDataSrc = fs.readFileSync(path.join(root,'lab-data.js'),'utf8');
+assert(!umbraJs.includes('~158 ms'),'retired PBS estimate (~158 ms) must not reappear in umbra.js');
+assert(!labDataSrc.includes('158 ms'),'retired PBS estimate must not reappear in lab-data.js');
+assert(!umbraJs.includes('A measured end-to-end GPU bootstrap is U4R'),'retired estimate must not be presented as awaiting measurement');
+assert(umbraJs.includes('328.2 ms/PBS'),'measured U4R bootstrap must be presented in umbra.js');
+assert(!labDataSrc.includes('uploaded once per batch'),'batched key-upload claim corrected by SOL-UMBRA-04 must not return');
+assert(labDataSrc.includes('re-upload the key rows once per ciphertext'),'corrected key-traffic accounting must be present in lab-data.js');
+assert(!html.includes('Phase 2 · CUDA experiments'),'stale phase status must not return to index.html');
+assert(html.includes('Phases 1–4 complete'),'finished-prototype status must be present in index.html');
+assert(html.includes('umbra-tally-demo'),'the TFHE-rs auction / native tally distinction must be present in index.html');
+assert(html.includes('--bin umbra-node'),'quickstart must name the demo binary explicitly');
+console.log(`PASS: ${ids.length} unique IDs, ${refs.length} anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission, remediation regressions.`);
