@@ -299,6 +299,24 @@ mod tests {
         let ct2 = encrypt(&p2, &backend, &sk2, &msg, &mut rng);
         let _ = decrypt(&p1, &backend, &sk2, &ct2);
     }
+    #[test]
+
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn encrypt_rejects_zero_sigma_params() {
+        // End-to-end version of the silent case: RlweParams fields are
+        // public, so a zero sigma can be written straight into a params
+        // instance (CpuNtt rebuilds params exactly this way). Before
+        // the sampler gate, this encrypted with NO error term — the
+        // phase was the plaintext exactly and the secret was linearly
+        // recoverable — with no error raised anywhere.
+        let mut params = RlweParams::new(1024);
+        params.sigma = 0.0;
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED);
+        let sk = keygen(&params, &mut rng);
+        let msg = vec![1u8, 0, 1, 1];
+        let _ = encrypt(&params, &backend, &sk, &msg, &mut rng);
+    }
 
     #[test]
     fn encrypt_decrypt_roundtrip_many_trials() {
