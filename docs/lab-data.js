@@ -60,10 +60,11 @@
       rows: [
         {label: 'Single product', us: 723.0, rate: 1383},
         {label: 'Batched · 64', us: 185.08, rate: 5403},
-        {label: 'Batched · 512', us: 154.14, rate: 6488}
+        {label: 'Batched · 512', us: 154.14, rate: 6488},
+        {label: 'Resident · single key', us: 288.6, rate: 3465}
       ],
       headers: ['Shape','µs per external product','External products/s'], fields: ['label','us','rate'],
-      note: 'U4 Step 3 (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes, uploaded once per batch in the batched shapes. The batched kernel floor is ~10 \u00b5s/EP; the measured 154 \u00b5s is dominated by host-side preparation, allocation and transfers \u2014 the resident EP API (U4R) is the follow-up. The ~9\u00d7 end-to-end bootstrap figure in the evidence is a labelled estimate from these ingredients, not a measured bootstrap.'
+      note: 'U4 Step 3 + U4R (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes, uploaded once per batch in the batched shapes. The resident row is the U4R resident-key shape (key uploaded once, buffers allocated once; sequential single-key products). U4R also measured the end-to-end GPU bootstrap at 328.2 ms/PBS (resident blind rotation + CPU extract/key-switch) vs the CPU prototype\u2019s ~1.40 s \u2014 replacing Step 3\u2019s ~158 ms derived estimate, which the measured run landed ~2.1\u00d7 slower than.'
     },
     batch: {
       file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'u3-batch.md',

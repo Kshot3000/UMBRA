@@ -28,13 +28,13 @@ The independent Node checks cover all local anchors/assets, synthetic auction no
 
 ## Evidence update policy
 
-The site uses the December 3, 2026 evidence snapshot of main at `59a5c43e3d1788e60a6c5c57cf98bbce755e95e8` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
+The site uses the December 3, 2026 evidence snapshot of main at `5817a680db83ad87326f665100796896c5cca7cc` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
 
 - `docs/evidence/pr3-acceptance.md`: single-RTX 3090 Silent Gavel worker sweep, best CPU baseline, and input staging result (do not mix LLM-resident and quiet-host sets).
 - `docs/evidence/hermes-u2.md`: standalone TFHE-rs latency measurements (§4) and the U2B batched-throughput stream sweep (§5.1, shown as the "PBS streams" view). Note the different CPU/GPU runtime settings.
 - `docs/evidence/u3.md`: custom fused NTT kernel and per-call timing, displayed separately.
 - `docs/evidence/u3-batch.md`: resident batched kernel throughput (products/s, not latency or PBS performance).
-- `docs/evidence/u4.md`: CPU key switching, RGSW external product + CMUX gate, blind-rotation PBS prototype, and the measured GPU external product (Step 3, shown as the "GPU ext. product" view), with production hardening still pending.
+- `docs/evidence/u4.md`: CPU key switching, RGSW external product + CMUX gate, blind-rotation PBS prototype, the measured GPU external product (Step 3, shown as the "GPU ext. product" view), and U4R: the resident external-product API plus the measured end-to-end GPU bootstrap (328.2 ms/PBS, replacing Step 3's labelled estimate), with production hardening still pending.
 - `docs/evidence/u5.md`: Phase 3 steps 1–3 — versioned parameter sets, RNS limbs, and the lattice-estimator runs (classical and quantum cost models). The two-limb set clears a 128-bit target under both models only at N=4096; no set is described as production security.
 - `docs/evidence/u6.md`: Phase 4 bridge prototype — commit → compute → settle worker flow and the addition-only Silent Gavel tally demo, plus the hash-only Compact job-board contract (compiled with compact 0.5.3, not deployed). No benchmark dataset comes from U6: the tally is CPU addition and claims no GPU figure, so `lab-data.js` rows are unchanged by this refresh.
 
