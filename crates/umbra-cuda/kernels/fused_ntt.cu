@@ -46,8 +46,21 @@ __device__ __forceinline__ uint32_t submod(uint32_t a, uint32_t b) {
 
 __device__ __forceinline__ uint32_t mulmod(uint32_t a, uint32_t b) {
     uint64_t x = static_cast<uint64_t>(a) * b;  // < 2^60
-    uint64_t qhat = static_cast<uint64_t>(
-        (static_cast<unsigned __int128>(x) * g_mu) >> 62);
+    // (x * g_mu) >> 62 without a compiler-extension 128-bit type: MSVC
+    // (nvcc host + device) has no __int128, so the 93-bit product
+    // (x < 2^60, g_mu < 2^33) is assembled in 32-bit limbs.
+    //   x  = xh*2^32 + xl,  mu = mh*2^32 + ml
+    //   x*mu = p2*2^64 + mid*2^32 + low
+    //   (x*mu) >> 62 = (p2 << 2) + (mid >> 30)
+    const uint32_t xl = static_cast<uint32_t>(x);
+    const uint32_t xh = static_cast<uint32_t>(x >> 32);
+    const uint32_t ml = static_cast<uint32_t>(g_mu);
+    const uint32_t mh = static_cast<uint32_t>(g_mu >> 32);
+    const uint64_t p0 = static_cast<uint64_t>(xl) * ml;
+    const uint64_t p1 = static_cast<uint64_t>(xl) * mh +
+                        static_cast<uint64_t>(xh) * ml + (p0 >> 32);
+    const uint64_t p2 = static_cast<uint64_t>(xh) * mh + (p1 >> 32);
+    const uint64_t qhat = (p2 << 2) + ((p1 & 0xFFFFFFFFull) >> 30);
     uint64_t r = x - qhat * g_q;
     // qhat is within 2 of the true quotient.
     while (r >= g_q) r -= g_q;
