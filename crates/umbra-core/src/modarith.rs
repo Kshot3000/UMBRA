@@ -8,11 +8,14 @@
 //! reference deliberately does *not* do that: clarity first, speed later.
 
 pub fn addmod(a: u64, b: u64, q: u64) -> u64 {
-    let s = a + b;
-    if s >= q {
-        s - q
+    // Widened to u128 like mulmod below: with q near 2^64 the plain
+    // u64 sum a + b overflows (panic in debug, silent wrap in
+    // release), breaking this module's stated q < 2^64 contract.
+    let s = a as u128 + b as u128;
+    if s >= q as u128 {
+        (s - q as u128) as u64
     } else {
-        s
+        s as u64
     }
 }
 
@@ -20,7 +23,8 @@ pub fn submod(a: u64, b: u64, q: u64) -> u64 {
     if a >= b {
         a - b
     } else {
-        a + q - b
+        // Same widening: a + q can overflow u64 when q is near 2^64.
+        (a as u128 + q as u128 - b as u128) as u64
     }
 }
 
@@ -75,7 +79,7 @@ pub fn find_primitive_root(q: u64) -> u64 {
     let mut factors = Vec::new();
     let mut n = phi;
     let mut p = 2u64;
-    while p * p <= n {
+    while (p as u128 * p as u128) <= n as u128 {
         if n % p == 0 {
             factors.push(p);
             while n % p == 0 {
@@ -121,6 +125,20 @@ mod tests {
         assert_eq!(submod(1, 2, Q), Q - 1);
         assert_eq!(mulmod(Q - 1, Q - 1, Q), 1);
         assert_eq!(mulmod(123_456, invmod(123_456, Q), Q), 1);
+    }
+
+    #[test]
+    fn add_sub_near_u64_max_modulus() {
+        // Regression: the module header promises correctness for any
+        // q < 2^64. With a modulus near 2^64, a + b and a + q - b
+        // overflow u64 (panic in debug, silent wrap in release).
+        // Q_BIG itself need not be prime: add/sub only need a, b < q.
+        const Q_BIG: u64 = u64::MAX - 58; // 2^64 - 59
+        assert_eq!(addmod(Q_BIG - 1, Q_BIG - 1, Q_BIG), Q_BIG - 2);
+        assert_eq!(addmod(Q_BIG - 1, 1, Q_BIG), 0);
+        assert_eq!(submod(0, Q_BIG - 1, Q_BIG), 1);
+        assert_eq!(submod(1, 2, Q_BIG), Q_BIG - 1);
+        assert_eq!(submod(Q_BIG - 1, Q_BIG - 1, Q_BIG), 0);
     }
 
     #[test]
