@@ -1,0 +1,76 @@
+machine: alien, 2x RTX 3090, server off (full machine); WSL octanode; CPU estimator run
+started_utc: 2026-12-03T05:38:47Z
+estimator: malb/lattice-estimator @ 67e4e7d7f658b572128c22698a0fb6226e1e8358
+cost model: QUANTUM — BDGL16 with quantum sieve exponent 0.2570*beta (classical run used 0.292*beta); all other estimator logic unchanged
+secret: ternary {-1,0,1} (ND.UniformMod(3)); error: DiscreteGaussian(3.2)
+
+=== v1 N=1024 log2q=29.89 QUANTUM ===
+bkw                  :: rop: ≈2^227.9, m: ≈2^213.7, mem: ≈2^214.7, b: 7, t1: 0, t2: 42, ℓ: 6, #cod: 940, #top: 0, #test: 86, tag: coded-bkw
+usvp                 :: rop: ≈2^107.4, red: ≈2^107.4, δ: 1.004842, β: 300, d: 1936, tag: usvp
+bdd                  :: rop: ≈2^105.1, red: ≈2^104.9, svp: ≈2^102.2, β: 290, η: 333, d: 1999, tag: bdd
+dual                 :: rop: ≈2^109.0, mem: ≈2^71.8, m: 1015, β: 306, d: 2039, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^105.7, red: ≈2^105.7, guess: ≈2^98.2, β: 293, p: 4, ζ: 10, t: 30, β': 293, N: ≈2^59.1, m: 1024
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^227.9, m: ≈2^213.7, mem: ≈2^214.7, b: 7, t1: 0, t2: 42, ℓ: 6, #cod: 940, #top: 0, #test: 86, tag: coded-bkw, 'usvp': rop: ≈2^107.4, red: ≈2^107.4, δ: 1.004842, β: 300, d: 1936, tag: usvp, 'bdd': rop: ≈2^105.1, red: ≈2^104.9, svp: ≈2^102.2, β: 290, η: 333, d: 1999, tag: bdd, 'bdd_hybrid': rop: ≈2^105.1, red: ≈2^104.9, svp: ≈2^102.2, β: 290, η: 333, ζ: 0, |S|: 1, d: 2003, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^160.0, red: ≈2^156.9, svp: ≈2^159.8, β: 301, η: 2, ζ: 112, |S|: ≈2^177.5, d: 1914, prob: ≈2^-47.0, ↻: ≈2^49.2, tag: hybrid, 'dual': rop: ≈2^109.0, mem: ≈2^71.8, m: 1015, β: 306, d: 2039, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^105.7, red: ≈2^105.7, guess: ≈2^98.2, β: 293, p: 4, ζ: 10, t: 30, β': 293, N: ≈2^59.1, m: 1024}
+
+=== v1 N=2048 log2q=29.89 QUANTUM ===
+bkw                  :: rop: ≈2^408.7, m: ≈2^393.2, mem: ≈2^394.2, b: 13, t1: 0, t2: 49, ℓ: 12, #cod: 1880, #top: 0, #test: 175, tag: coded-bkw
+usvp                 :: rop: ≈2^224.1, red: ≈2^224.1, δ: 1.002535, β: 750, d: 3895, tag: usvp
+bdd                  :: rop: ≈2^221.2, red: ≈2^220.7, svp: ≈2^219.4, β: 737, η: 789, d: 3911, tag: bdd
+dual                 :: rop: ≈2^227.5, mem: ≈2^167.9, m: 1935, β: 763, d: 3983, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^217.6, red: ≈2^217.4, guess: ≈2^214.0, β: 724, p: 3, ζ: 10, t: 110, β': 724, N: ≈2^148.6, m: ≈2^11.0
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^408.7, m: ≈2^393.2, mem: ≈2^394.2, b: 13, t1: 0, t2: 49, ℓ: 12, #cod: 1880, #top: 0, #test: 175, tag: coded-bkw, 'usvp': rop: ≈2^224.1, red: ≈2^224.1, δ: 1.002535, β: 750, d: 3895, tag: usvp, 'bdd': rop: ≈2^221.2, red: ≈2^220.7, svp: ≈2^219.4, β: 737, η: 789, d: 3911, tag: bdd, 'bdd_hybrid': rop: ≈2^221.2, red: ≈2^220.8, svp: ≈2^219.4, β: 737, η: 789, ζ: 0, |S|: 1, d: 3932, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^360.0, red: ≈2^329.2, svp: ≈2^360.0, β: 751, η: 2, ζ: 292, |S|: ≈2^462.8, d: 3666, prob: ≈2^-102.7, ↻: ≈2^104.9, tag: hybrid, 'dual': rop: ≈2^227.5, mem: ≈2^167.9, m: 1935, β: 763, d: 3983, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^217.6, red: ≈2^217.4, guess: ≈2^214.0, β: 724, p: 3, ζ: 10, t: 110, β': 724, N: ≈2^148.6, m: ≈2^11.0}
+
+=== v1 N=4096 log2q=29.89 QUANTUM ===
+bdd                  :: rop: ≈2^467.2, red: ≈2^332.5, svp: ≈2^467.2, β: 1169, η: 1753, d: 6490, tag: bdd
+dual                 :: rop: ≈2^614.4, mem: ≈2^506.2, m: ≈2^11.8, β: 1751, d: 7738, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^465.0, red: ≈2^464.9, guess: ≈2^461.8, β: 1683, p: 3, ζ: 30, t: 240, β': 1683, N: ≈2^348.8, m: ≈2^12.0
+{'arora-gb': rop: ≈2^inf, 'bkw': b: 3, ℓ: 2, t1: 0, t2: 3, #cod: 320, #top: 0, #test: ≈2^11.9, rop: ≈2^inf, m: ≈2^inf, 'usvp': rop: ≈2^inf, tag: usvp, 'bdd': rop: ≈2^467.2, red: ≈2^332.5, svp: ≈2^467.2, β: 1169, η: 1753, d: 6490, tag: bdd, 'bdd_hybrid': rop: ≈2^467.2, red: ≈2^332.5, svp: ≈2^467.2, β: 1169, η: 1753, ζ: 0, |S|: 1, d: 6615, prob: 0.9906146268551357, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^807.7, red: ≈2^682.9, svp: ≈2^807.7, β: 1755, η: 2, ζ: 735, |S|: ≈2^inf, d: 7016, prob: ≈2^-197.5, ↻: ≈2^199.7, tag: hybrid, 'dual': rop: ≈2^614.4, mem: ≈2^506.2, m: ≈2^11.8, β: 1751, d: 7738, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^465.0, red: ≈2^464.9, guess: ≈2^461.8, β: 1683, p: 3, ζ: 30, t: 240, β': 1683, N: ≈2^348.8, m: ≈2^12.0}
+
+=== v2 N=1024 log2q=29.74 QUANTUM ===
+bkw                  :: rop: ≈2^227.6, m: ≈2^213.0, mem: ≈2^214.0, b: 7, t1: 10, t2: 46, ℓ: 6, #cod: 887, #top: 0, #test: 67, tag: coded-bkw
+usvp                 :: rop: ≈2^107.9, red: ≈2^107.9, δ: 1.004821, β: 302, d: 1950, tag: usvp
+bdd                  :: rop: ≈2^105.7, red: ≈2^105.4, svp: ≈2^103.0, β: 292, η: 336, d: 1994, tag: bdd
+dual                 :: rop: ≈2^109.8, mem: ≈2^72.4, m: 1016, β: 309, d: 2040, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^106.2, red: ≈2^106.2, guess: ≈2^98.2, β: 295, p: 4, ζ: 10, t: 30, β': 295, N: ≈2^60.1, m: 1024
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^227.6, m: ≈2^213.0, mem: ≈2^214.0, b: 7, t1: 10, t2: 46, ℓ: 6, #cod: 887, #top: 0, #test: 67, tag: coded-bkw, 'usvp': rop: ≈2^107.9, red: ≈2^107.9, δ: 1.004821, β: 302, d: 1950, tag: usvp, 'bdd': rop: ≈2^105.7, red: ≈2^105.4, svp: ≈2^103.0, β: 292, η: 336, d: 1994, tag: bdd, 'bdd_hybrid': rop: ≈2^105.7, red: ≈2^105.4, svp: ≈2^103.0, β: 292, η: 336, ζ: 0, |S|: 1, d: 2003, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^161.3, red: ≈2^158.6, svp: ≈2^161.0, β: 303, η: 2, ζ: 112, |S|: ≈2^177.5, d: 1913, prob: ≈2^-48.2, ↻: ≈2^50.4, tag: hybrid, 'dual': rop: ≈2^109.8, mem: ≈2^72.4, m: 1016, β: 309, d: 2040, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^106.2, red: ≈2^106.2, guess: ≈2^98.2, β: 295, p: 4, ζ: 10, t: 30, β': 295, N: ≈2^60.1, m: 1024}
+
+=== v2 N=2048 log2q=29.74 QUANTUM ===
+bkw                  :: rop: ≈2^406.8, m: ≈2^391.3, mem: ≈2^392.3, b: 13, t1: 0, t2: 51, ℓ: 12, #cod: 1882, #top: 0, #test: 169, tag: coded-bkw
+usvp                 :: rop: ≈2^225.4, red: ≈2^225.4, δ: 1.002522, β: 755, d: 3881, tag: usvp
+bdd                  :: rop: ≈2^222.5, red: ≈2^222.3, svp: ≈2^219.7, β: 743, η: 790, d: 3922, tag: bdd
+dual                 :: rop: ≈2^228.7, mem: ≈2^168.9, m: 1933, β: 768, d: 3981, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^218.8, red: ≈2^218.7, guess: ≈2^214.0, β: 729, p: 3, ζ: 10, t: 110, β': 729, N: ≈2^149.1, m: ≈2^11.0
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^406.8, m: ≈2^391.3, mem: ≈2^392.3, b: 13, t1: 0, t2: 51, ℓ: 12, #cod: 1882, #top: 0, #test: 169, tag: coded-bkw, 'usvp': rop: ≈2^225.4, red: ≈2^225.4, δ: 1.002522, β: 755, d: 3881, tag: usvp, 'bdd': rop: ≈2^222.5, red: ≈2^222.3, svp: ≈2^219.7, β: 743, η: 790, d: 3922, tag: bdd, 'bdd_hybrid': rop: ≈2^222.5, red: ≈2^222.3, svp: ≈2^219.7, β: 743, η: 790, ζ: 0, |S|: 1, d: 3933, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^363.3, red: ≈2^331.1, svp: ≈2^363.3, β: 755, η: 2, ζ: 295, |S|: ≈2^467.6, d: 3660, prob: ≈2^-103.6, ↻: ≈2^105.8, tag: hybrid, 'dual': rop: ≈2^228.7, mem: ≈2^168.9, m: 1933, β: 768, d: 3981, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^218.8, red: ≈2^218.7, guess: ≈2^214.0, β: 729, p: 3, ζ: 10, t: 110, β': 729, N: ≈2^149.1, m: ≈2^11.0}
+
+=== v2 N=4096 log2q=29.74 QUANTUM ===
+bdd                  :: rop: ≈2^467.2, red: ≈2^335.6, svp: ≈2^467.2, β: 1181, η: 1753, d: 6463, tag: bdd
+dual                 :: rop: ≈2^666.0, mem: ≈2^557.7, m: ≈2^11.8, β: 1751, d: 7717, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^467.7, red: ≈2^467.7, guess: ≈2^461.8, β: 1694, p: 3, ζ: 30, t: 240, β': 1694, N: ≈2^348.8, m: ≈2^12.0
+{'arora-gb': rop: ≈2^inf, 'bkw': b: 3, ℓ: 2, t1: 0, t2: 3, #cod: 318, #top: 0, #test: ≈2^11.9, rop: ≈2^inf, m: ≈2^inf, 'usvp': rop: ≈2^inf, tag: usvp, 'bdd': rop: ≈2^467.2, red: ≈2^335.6, svp: ≈2^467.2, β: 1181, η: 1753, d: 6463, tag: bdd, 'bdd_hybrid': rop: ≈2^467.2, red: ≈2^335.6, svp: ≈2^467.2, β: 1181, η: 1753, ζ: 0, |S|: 1, d: 6623, prob: 0.9910090553069613, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^823.6, red: ≈2^682.1, svp: ≈2^823.6, β: 1755, η: 2, ζ: 756, |S|: ≈2^inf, d: 6974, prob: ≈2^-196.7, ↻: ≈2^198.9, tag: hybrid, 'dual': rop: ≈2^666.0, mem: ≈2^557.7, m: ≈2^11.8, β: 1751, d: 7717, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^467.7, red: ≈2^467.7, guess: ≈2^461.8, β: 1694, p: 3, ζ: 30, t: 240, β': 1694, N: ≈2^348.8, m: ≈2^12.0}
+
+=== v1+v2-two-limb N=1024 log2q=59.64 QUANTUM ===
+bkw                  :: rop: ≈2^199.2, m: ≈2^184.1, mem: ≈2^185.1, b: 3, t1: 0, t2: 75, ℓ: 2, #cod: 971, #top: 0, #test: 56, tag: coded-bkw
+usvp                 :: rop: ≈2^54.0, red: ≈2^54.0, δ: 1.009637, β: 92, d: 1999, tag: usvp
+bdd                  :: rop: ≈2^53.2, red: ≈2^53.0, svp: ≈2^50.1, β: 88, η: 130, d: 2012, tag: bdd
+dual                 :: rop: ≈2^54.8, mem: ≈2^26.3, m: 1058, β: 95, d: 2082, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^54.3, red: ≈2^54.3, guess: ≈2^36.3, β: 93, p: 4, ζ: 0, t: 10, β': 93, N: ≈2^18.9, m: 1024
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^199.2, m: ≈2^184.1, mem: ≈2^185.1, b: 3, t1: 0, t2: 75, ℓ: 2, #cod: 971, #top: 0, #test: 56, tag: coded-bkw, 'usvp': rop: ≈2^54.0, red: ≈2^54.0, δ: 1.009637, β: 92, d: 1999, tag: usvp, 'bdd': rop: ≈2^53.2, red: ≈2^53.0, svp: ≈2^50.1, β: 88, η: 130, d: 2012, tag: bdd, 'bdd_hybrid': rop: ≈2^53.2, red: ≈2^53.0, svp: ≈2^50.1, β: 88, η: 130, ζ: 0, |S|: 1, d: 2045, prob: 0.9999999999998653, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^68.2, red: ≈2^68.2, svp: ≈2^35.9, β: 93, η: 2, ζ: 0, |S|: 1, d: 2072, prob: ≈2^-11.6, ↻: ≈2^13.8, tag: hybrid, 'dual': rop: ≈2^54.8, mem: ≈2^26.3, m: 1058, β: 95, d: 2082, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^54.3, red: ≈2^54.3, guess: ≈2^36.3, β: 93, p: 4, ζ: 0, t: 10, β': 93, N: ≈2^18.9, m: 1024}
+
+=== v1+v2-two-limb N=2048 log2q=59.64 QUANTUM ===
+bkw                  :: rop: ≈2^379.5, m: ≈2^363.2, mem: ≈2^364.2, b: 6, t1: 0, t2: 86, ℓ: 5, #cod: 1936, #top: 0, #test: 113, tag: coded-bkw
+usvp                 :: rop: ≈2^106.1, red: ≈2^106.1, δ: 1.004941, β: 291, d: 3962, tag: usvp
+bdd                  :: rop: ≈2^105.0, red: ≈2^104.9, svp: ≈2^101.5, β: 286, η: 330, d: 4019, tag: bdd
+dual                 :: rop: ≈2^107.0, mem: ≈2^69.2, m: 2042, β: 294, d: 4090, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^105.4, red: ≈2^105.4, guess: ≈2^97.4, β: 288, p: 3, ζ: 0, t: 50, β': 288, N: ≈2^59.5, m: ≈2^11.0
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^379.5, m: ≈2^363.2, mem: ≈2^364.2, b: 6, t1: 0, t2: 86, ℓ: 5, #cod: 1936, #top: 0, #test: 113, tag: coded-bkw, 'usvp': rop: ≈2^106.1, red: ≈2^106.1, δ: 1.004941, β: 291, d: 3962, tag: usvp, 'bdd': rop: ≈2^105.0, red: ≈2^104.9, svp: ≈2^101.5, β: 286, η: 330, d: 4019, tag: bdd, 'bdd_hybrid': rop: ≈2^105.0, red: ≈2^104.9, svp: ≈2^101.5, β: 286, η: 330, ζ: 0, |S|: 1, d: 4053, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^160.4, red: ≈2^155.5, svp: ≈2^160.4, β: 291, η: 2, ζ: 110, |S|: ≈2^174.3, d: 3965, prob: ≈2^-47.1, ↻: ≈2^49.3, tag: hybrid, 'dual': rop: ≈2^107.0, mem: ≈2^69.2, m: 2042, β: 294, d: 4090, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^105.4, red: ≈2^105.4, guess: ≈2^97.4, β: 288, p: 3, ζ: 0, t: 50, β': 288, N: ≈2^59.5, m: ≈2^11.0}
+
+=== v1+v2-two-limb N=4096 log2q=59.64 QUANTUM ===
+bkw                  :: rop: ≈2^678.9, m: ≈2^661.6, mem: ≈2^662.6, b: 11, t1: 0, t2: 95, ℓ: 10, #cod: ≈2^11.9, #top: 0, #test: 256, tag: coded-bkw
+usvp                 :: rop: ≈2^226.1, red: ≈2^226.1, δ: 1.002525, β: 754, d: 7824, tag: usvp
+bdd                  :: rop: ≈2^224.5, red: ≈2^224.3, svp: ≈2^221.2, β: 747, η: 796, d: 8009, tag: bdd
+dual                 :: rop: ≈2^227.7, mem: ≈2^167.3, m: ≈2^12.0, β: 760, d: 8082, ↻: 1, tag: dual
+dual_hybrid          :: rop: ≈2^222.1, red: ≈2^222.0, guess: ≈2^218.3, β: 738, p: 3, ζ: 20, t: 100, β': 738, N: ≈2^153.0, m: ≈2^12.0
+{'arora-gb': rop: ≈2^inf, 'bkw': rop: ≈2^678.9, m: ≈2^661.6, mem: ≈2^662.6, b: 11, t1: 0, t2: 95, ℓ: 10, #cod: ≈2^11.9, #top: 0, #test: 256, tag: coded-bkw, 'usvp': rop: ≈2^226.1, red: ≈2^226.1, δ: 1.002525, β: 754, d: 7824, tag: usvp, 'bdd': rop: ≈2^224.5, red: ≈2^224.3, svp: ≈2^221.2, β: 747, η: 796, d: 8009, tag: bdd, 'bdd_hybrid': rop: ≈2^224.5, red: ≈2^224.4, svp: ≈2^221.2, β: 747, η: 796, ζ: 0, |S|: 1, d: 8030, prob: 1.0, ↻: 1, tag: hybrid, 'bdd_mitm_hybrid': rop: ≈2^360.3, red: ≈2^334.1, svp: ≈2^360.3, β: 755, η: 2, ζ: 286, |S|: ≈2^453.3, d: 7775, prob: ≈2^-105.6, ↻: ≈2^107.8, tag: hybrid, 'dual': rop: ≈2^227.7, mem: ≈2^167.3, m: ≈2^12.0, β: 760, d: 8082, ↻: 1, tag: dual, 'dual_hybrid': rop: ≈2^222.1, red: ≈2^222.0, guess: ≈2^218.3, β: 738, p: 3, ζ: 20, t: 100, β': 738, N: ≈2^153.0, m: ≈2^12.0}
+
+ESTIMATOR_QUANTUM_RUN_DONE
+WRAPPER_DONE 2026-12-03T07:55:43Z
