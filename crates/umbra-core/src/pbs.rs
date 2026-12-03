@@ -1,0 +1,475 @@
+//! Programmable-bootstrapping path (U4 step 2): RGSW ciphertexts, the
+//! external product, and a blind-rotation prototype that evaluates a
+//! one-bit lookup end to end on the CPU reference.
+//!
+//! The design — gadget choice, the delta = q/4 PBS input encoding,
+//! modulus switching to 2N, the ternary-secret split into two binary
+//! CMux chains, the windowed lookup table, and the noise predictions
+//! the tests check — is stated in `docs/evidence/claude-u4.md` (Step 2)
+//! and summarised at each definition below.
+//!
+//! HONEST SCOPE: this is a *prototype* of the PBS path at teaching
+//! parameters. It composes — extract → blind rotate → extract →
+//! key-switch → decrypt returns the looked-up bit — but it carries no
+//! security claim and no production-FHE claim, and the bootstrapping
+//! key at these parameters is ~100 MB of u64 vectors. A production
+//! PBS (real parameter sets, modulus switching between distinct LWE /
+//! ring moduli, optimised key layout) is Phase 3 / U5 work.
+
+use crate::lwe::{
+    extract_lwe_ciphertext, key_switch, key_switch_keygen, lwe_encrypt_value,
+    GadgetParams, KeySwitchKey, LweCiphertext, LweParams, LweSecretKey,
+};
+use crate::modarith::{addmod, negmod};
+use crate::params::{LatticeParams, NttBackend, RlweParams};
+use crate::poly::Poly;
+use crate::rlwe::{self, RlweCiphertext, SecretKey as RlweSecretKey};
+use crate::rng::Rng;
+
+// ---------------------------------------------------------------------------
+// RGSW ciphertexts and the external product
+// ---------------------------------------------------------------------------
+
+/// RGSW ciphertexts come from `crate::rgsw` (U4 step 2a, PR #10) —
+/// this module consumes them and adds the scalar-mu convenience the
+/// bootstrapping key needs. (Reconciliation note: step 2 was built in
+/// parallel by two sessions; the duplicate external product that
+/// originally lived here was removed and the blind rotation below runs
+/// on the shared `rgsw` implementation, whose phase contract —
+/// phase(out) = mu * phase(input) — is identical.)
+pub use crate::rgsw::{external_product, RgswCiphertext};
+
+/// Component-wise RLWE subtraction (the blind-rotation step arithmetic
+/// below works in differences of ciphertexts).
+fn ct_sub(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    RlweCiphertext {
+        a: x.a.sub(&y.a),
+        b: x.b.sub(&y.b),
+    }
+}
+
+/// Encrypt a small signed scalar (0, +/-1, ...) as an RGSW ciphertext
+/// — the bootstrapping-key case, where mu is one secret coefficient.
+pub fn rgsw_encrypt_scalar<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    sk: &RlweSecretKey,
+    value: i64,
+    gadget: &GadgetParams,
+    rng: &mut Rng,
+) -> RgswCiphertext {
+    let v = if value < 0 {
+        params.q() - (value.unsigned_abs() % params.q())
+    } else {
+        (value as u64) % params.q()
+    };
+    crate::rgsw::rgsw_encrypt(params, backend, sk, &crate::rgsw::constant_poly(params, v), gadget, rng)
+}
+
+// ---------------------------------------------------------------------------
+// Monomial multiplication (public rotation of a ciphertext)
+// ---------------------------------------------------------------------------
+
+/// Multiply a polynomial by the monomial X^exp in R_q, exp taken mod
+/// 2N (X^N = −1, so X has order 2N). Exact — no noise is added.
+pub fn poly_monomial_mul(p: &Poly, exp: i64) -> Poly {
+    let n = p.len();
+    let q = p.q();
+    let mut e = exp.rem_euclid(2 * n as i64);
+    let mut negate = false;
+    if e >= n as i64 {
+        negate = true;
+        e -= n as i64;
+    }
+    let e = e as usize;
+    let mut out = vec![0u64; n];
+    for (i, &c) in p.iter().enumerate() {
+        if c == 0 {
+            continue;
+        }
+        let idx = i + e;
+        if idx < n {
+            let v = if negate { negmod(c, q) } else { c };
+            out[idx] = addmod(out[idx], v, q);
+        } else {
+            // Wrapped past X^N = −1: one more sign flip.
+            let v = if negate { c } else { negmod(c, q) };
+            out[idx - n] = addmod(out[idx - n], v, q);
+        }
+    }
+    Poly::new(out, q)
+}
+
+/// Multiply an RLWE ciphertext by X^exp (both components).
+pub fn ct_monomial_mul(ct: &RlweCiphertext, exp: i64) -> RlweCiphertext {
+    RlweCiphertext {
+        a: poly_monomial_mul(&ct.a, exp),
+        b: poly_monomial_mul(&ct.b, exp),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Modulus switching and the PBS input encoding
+// ---------------------------------------------------------------------------
+
+/// Modulus-switch an LWE ciphertext from q to 2N by rounding:
+/// x ↦ round(x·2N/q) mod 2N. After switching, the rotation exponent
+/// K = b̄ − Σ ā_i·s_i (mod 2N) is an *integer* combination — the blind
+/// rotation below never needs the secret, only the switched public
+/// coefficients and the bootstrapping key.
+pub fn modulus_switch_to_2n(ct: &LweCiphertext, q: u64, two_n: u64) -> (Vec<u64>, u64) {
+    let sw = |x: u64| -> u64 {
+        ((x as u128 * two_n as u128 + (q / 2) as u128) / q as u128) as u64 % two_n
+    };
+    (ct.a.iter().map(|&x| sw(x)).collect(), sw(ct.b))
+}
+
+/// Encrypt a bit for the PBS path: raw value (q/4)·bit, the padding-bit
+/// encoding blind rotation consumes (phase ≈ 0 → rotation ≈ 0;
+/// phase ≈ q/4 → rotation ≈ N/2). The repo's general LWE encoding
+/// stays delta = q/2; this is the PBS entry point only.
+pub fn lwe_encrypt_pbs_bit(
+    params: &LweParams,
+    sk: &LweSecretKey,
+    bit: u8,
+    rng: &mut Rng,
+) -> LweCiphertext {
+    assert!(bit <= 1, "PBS input encrypts one bit, got {bit}");
+    lwe_encrypt_value(params, sk, (params.q / 4) * bit as u64, rng)
+}
+
+// ---------------------------------------------------------------------------
+// Bootstrapping key and blind rotation
+// ---------------------------------------------------------------------------
+
+/// Bootstrapping key for a ternary LWE secret: for each coefficient
+/// s_i, RGSW(s_i⁺) and RGSW(s_i⁻) under the ring secret, where
+/// s_i = s_i⁺ − s_i⁻ with both parts in {0, 1}. Splitting is what lets
+/// the binary CMux below rotate in *either* direction without the
+/// evaluator ever learning s_i.
+#[derive(Clone, Debug)]
+pub struct BootstrappingKey {
+    pub plus: Vec<RgswCiphertext>,
+    pub minus: Vec<RgswCiphertext>,
+    pub gadget: GadgetParams,
+}
+
+pub fn bootstrapping_keygen<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    ring_sk: &RlweSecretKey,
+    lwe_sk: &LweSecretKey,
+    gadget: &GadgetParams,
+    rng: &mut Rng,
+) -> BootstrappingKey {
+    let mut plus = Vec::with_capacity(lwe_sk.s.len());
+    let mut minus = Vec::with_capacity(lwe_sk.s.len());
+    for &si in &lwe_sk.s {
+        let sp: i64 = if si > 0 { 1 } else { 0 };
+        let sm: i64 = if si < 0 { 1 } else { 0 };
+        plus.push(rgsw_encrypt_scalar(params, backend, ring_sk, sp, gadget, rng));
+        minus.push(rgsw_encrypt_scalar(params, backend, ring_sk, sm, gadget, rng));
+    }
+    BootstrappingKey {
+        plus,
+        minus,
+        gadget: *gadget,
+    }
+}
+
+/// A windowed one-bit lookup table over the ring degree: f(1) on
+/// [N/4, 3N/4), f(0) elsewhere. The windows (width N/2) are what absorb
+/// the modulus-switch rounding walk (predicted std ≈ 6.5 positions);
+/// a spike table at exactly N/2 would miss by design.
+pub fn lut_from_windows(n: usize, f0: u8, f1: u8) -> Vec<u8> {
+    (0..n)
+        .map(|j| if (n / 4..3 * n / 4).contains(&j) { f1 } else { f0 })
+        .collect()
+}
+
+/// Identity lookup: out = bit.
+pub fn lut_identity(n: usize) -> Vec<u8> {
+    lut_from_windows(n, 0, 1)
+}
+
+/// NOT lookup: out = 1 − bit.
+pub fn lut_not(n: usize) -> Vec<u8> {
+    lut_from_windows(n, 1, 0)
+}
+
+/// Blind rotation: homomorphically rotate the accumulator (a trivial
+/// RLWE encryption of delta·LUT) by the input ciphertext's phase, so
+/// that sample extraction afterwards reads LUT(bit). The evaluator
+/// uses only the switched public coefficients and the bootstrapping
+/// key — never the LWE secret.
+pub fn blind_rotate<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    lwe_ct: &LweCiphertext,
+    bsk: &BootstrappingKey,
+    lut: &[u8],
+) -> RlweCiphertext {
+    let n = params.n();
+    let q = params.q();
+    assert_eq!(lut.len(), n, "LUT must cover the ring degree");
+    assert_eq!(lwe_ct.a.len(), bsk.plus.len(), "BSK / ciphertext dimension mismatch");
+    let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
+
+    // Accumulator: trivial encryption of delta · LUT, pre-rotated by
+    // the public b̄ term of the rotation exponent.
+    let lut_poly = Poly::new(lut.iter().map(|&b| b as u64).collect(), q);
+    let mut acc = RlweCiphertext {
+        a: Poly::zero(n, q),
+        b: lut_poly.scalar_mul(params.delta() as i64),
+    };
+    acc = ct_monomial_mul(&acc, -(b_sw as i64));
+
+    for (i, &ai) in a_sw.iter().enumerate() {
+        if ai == 0 {
+            continue; // rotation by 0: both CMux terms are exactly zero
+        }
+        let ai = ai as i64;
+        // Total exponent must reach −K = −b̄ + Σ ā_i·s_i (the
+        // accumulator is pre-rotated by −b̄ above), so the s_i⁺ part
+        // rotates by +ā_i and the s_i⁻ part by −ā_i.
+        let ep = external_product(params, backend, &acc, &bsk.plus[i]);
+        let step = ct_sub(&ct_monomial_mul(&ep, ai), &ep);
+        acc = rlwe::ct_add(&acc, &step);
+        let ep = external_product(params, backend, &acc, &bsk.minus[i]);
+        let step = ct_sub(&ct_monomial_mul(&ep, -ai), &ep);
+        acc = rlwe::ct_add(&acc, &step);
+    }
+    acc
+}
+
+/// The full programmable bootstrap: blind-rotate `lwe_ct` against
+/// `lut`, extract the constant coefficient as an LWE sample at the
+/// ring dimension, and key-switch it to the target dimension/secret.
+/// The result decrypts with `lwe_decrypt` under the target secret at
+/// the standard delta = q/2 encoding.
+pub fn programmable_bootstrap<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    lwe_ct: &LweCiphertext,
+    bsk: &BootstrappingKey,
+    ksk: &KeySwitchKey,
+    target_params: &LweParams,
+    lut: &[u8],
+) -> LweCiphertext {
+    let acc = blind_rotate(params, backend, lwe_ct, bsk, lut);
+    let extracted = extract_lwe_ciphertext(&acc);
+    key_switch(target_params, ksk, &extracted)
+}
+
+/// Key material for one PBS chain, generated in one place so the
+/// source secret of the key-switching key is *by construction* the
+/// extracted ring secret (the same derivation `extract_lwe_sample`
+/// performs): returns (bootstrapping key, key-switching key) — the
+/// target secret itself stays with its owner.
+pub fn pbs_keygen<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    ring_sk: &RlweSecretKey,
+    lwe_sk: &LweSecretKey,
+    target_params: &LweParams,
+    target_sk: &LweSecretKey,
+    gadget: &GadgetParams,
+    rng: &mut Rng,
+) -> (BootstrappingKey, KeySwitchKey) {
+    let bsk = bootstrapping_keygen(params, backend, ring_sk, lwe_sk, gadget, rng);
+    // Extracted secret = ring secret's coefficients, centred — exactly
+    // the derivation in lwe::extract_lwe_sample.
+    let q = params.q();
+    let extracted_sk = LweSecretKey {
+        s: ring_sk
+            .s
+            .iter()
+            .map(|&c| crate::modarith::centred(c, q))
+            .collect(),
+    };
+    let ksk = key_switch_keygen(&extracted_sk, target_params, target_sk, gadget, rng);
+    (bsk, ksk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lwe::{lwe_decrypt, lwe_keygen, lwe_noise_estimate};
+    use crate::ntt::CpuNtt;
+    use crate::poly::mul_naive_negacyclic;
+
+    const SEED: u64 = 0x00DB_1ADE_0000_0004;
+
+    #[test]
+    fn monomial_mul_matches_naive_product() {
+        let params = RlweParams::new(1024);
+        let mut rng = Rng::from_seed(SEED);
+        let p = Poly::new(
+            (0..params.n()).map(|_| rng.uniform_mod(params.q())).collect(),
+            params.q(),
+        );
+        for exp in [0i64, 1, 7, 511, 1023, 1024, 1500, 2047, -1, -512, -2048, 4099] {
+            let mut e = exp.rem_euclid(2 * params.n() as i64);
+            if e >= params.n() as i64 {
+                e -= params.n() as i64;
+                // X^(e+N) = −X^e: fold the sign into the monomial poly.
+                let mut mono = vec![0u64; params.n()];
+                mono[e as usize] = params.q() - 1;
+                let mono = Poly::new(mono, params.q());
+                assert_eq!(
+                    poly_monomial_mul(&p, exp),
+                    mul_naive_negacyclic(&p, &mono),
+                    "exp {exp}"
+                );
+            } else {
+                let mut mono = vec![0u64; params.n()];
+                mono[e as usize] = 1;
+                let mono = Poly::new(mono, params.q());
+                assert_eq!(
+                    poly_monomial_mul(&p, exp),
+                    mul_naive_negacyclic(&p, &mono),
+                    "exp {exp}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn external_product_scalar_mu() {
+        // µ ∈ {0, 1, −1} as a constant polynomial: the product must
+        // decrypt to µ·m (bits unchanged for ±1 at this encoding —
+        // −delta ≡ delta+1 — and all-zero for 0), noise inside budget.
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0xE57);
+        let sk = rlwe::keygen(&params, &mut rng);
+        let msg: Vec<u8> = (0..32).map(|_| rng.next_below(2) as u8).collect();
+        let ct = rlwe::encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let budget = params.q() / 4;
+        for mu in [0i64, 1, -1] {
+            let rgsw = rgsw_encrypt_scalar(&params, &backend, &sk, mu, &gadget, &mut rng);
+            let prod = external_product(&params, &backend, &ct, &rgsw);
+            let out = rlwe::decrypt(&params, &backend, &sk, &prod);
+            if mu == 0 {
+                assert!(out[..32].iter().all(|&b| b == 0), "µ=0 must erase the message");
+            } else {
+                assert_eq!(&out[..32], &msg[..], "µ={mu} must preserve the bits");
+            }
+            let noise = rlwe::noise_estimate(&params, &backend, &sk, &prod, &out[..32]);
+            assert!(noise < budget, "µ={mu}: product noise {noise} vs budget {budget}");
+        }
+    }
+
+    #[test]
+    fn external_product_monomial_mu_rotates_the_message() {
+        // µ = X^3: the product's plaintext is m·X^3 — the negacyclic
+        // rotation blind rotation is built from.
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0x807);
+        let sk = rlwe::keygen(&params, &mut rng);
+        let msg: Vec<u8> = (0..32).map(|_| rng.next_below(2) as u8).collect();
+        let ct = rlwe::encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let mut mono = vec![0u64; params.n()];
+        mono[3] = 1;
+        let mu = Poly::new(mono, params.q());
+        let rgsw = crate::rgsw::rgsw_encrypt(&params, &backend, &sk, &mu, &gadget, &mut rng);
+        let prod = external_product(&params, &backend, &ct, &rgsw);
+        let out = rlwe::decrypt(&params, &backend, &sk, &prod);
+        // Expected rotation of the full message polynomial by X^3.
+        use crate::params::CiphertextPacker;
+        let msg_poly = crate::params::BinaryPacker.pack(&params, &msg);
+        let expected_poly = mul_naive_negacyclic(&msg_poly, &mu);
+        let expected: Vec<u8> = expected_poly
+            .iter()
+            .map(|&c| if c == 0 { 0 } else { 1 })
+            .collect();
+        assert_eq!(&out[..32], &expected[..32]);
+    }
+
+    /// One full PBS setup (keygen is the expensive part — share it).
+    struct PbsSetup {
+        rlwe_params: RlweParams,
+        ring_sk: RlweSecretKey,
+        in_params: LweParams,
+        in_sk: LweSecretKey,
+        tgt_params: LweParams,
+        tgt_sk: LweSecretKey,
+        bsk: BootstrappingKey,
+        ksk: KeySwitchKey,
+        rng: Rng,
+    }
+
+    fn pbs_setup() -> PbsSetup {
+        let rlwe_params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0x9B5);
+        let ring_sk = rlwe::keygen(&rlwe_params, &mut rng);
+        let in_params = LweParams::new(512);
+        let in_sk = lwe_keygen(&in_params, &mut rng);
+        let tgt_params = LweParams::new(512);
+        let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
+        let (bsk, ksk) = pbs_keygen(
+            &rlwe_params,
+            &backend,
+            &ring_sk,
+            &in_sk,
+            &tgt_params,
+            &tgt_sk,
+            &gadget,
+            &mut rng,
+        );
+        PbsSetup {
+            rlwe_params,
+            ring_sk,
+            in_params,
+            in_sk,
+            tgt_params,
+            tgt_sk,
+            bsk,
+            ksk,
+            rng,
+        }
+    }
+
+    #[test]
+    fn blind_rotation_identity_and_not_end_to_end() {
+        // The packet's Step 2 gate: extract → blind rotate → extract
+        // (→ key-switch → decrypt) reproduces the lookup on both bits,
+        // for identity and for NOT, sharing one key generation.
+        let backend = CpuNtt;
+        let mut st = pbs_setup();
+        let _ = &st.ring_sk;
+        for (lut, name, f) in [
+            (lut_identity(1024), "identity", [0u8, 1u8]),
+            (lut_not(1024), "NOT", [1u8, 0u8]),
+        ] {
+            for bit in [0u8, 1u8] {
+                let ct = lwe_encrypt_pbs_bit(&st.in_params, &st.in_sk, bit, &mut st.rng);
+                let out = programmable_bootstrap(
+                    &st.rlwe_params,
+                    &backend,
+                    &ct,
+                    &st.bsk,
+                    &st.ksk,
+                    &st.tgt_params,
+                    &lut,
+                );
+                let expected = f[bit as usize];
+                assert_eq!(
+                    lwe_decrypt(&st.tgt_params, &st.tgt_sk, &out),
+                    expected,
+                    "{name}({bit})"
+                );
+                let noise = lwe_noise_estimate(&st.tgt_params, &st.tgt_sk, &out, expected);
+                assert!(
+                    noise < st.tgt_params.q / 4,
+                    "{name}({bit}): final noise {noise} over budget"
+                );
+            }
+        }
+    }
+}
