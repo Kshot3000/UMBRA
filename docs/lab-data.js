@@ -55,7 +55,7 @@
       note: 'U2B addendum (HERMES-U2 evidence §5.1): TFHE-rs 1.8.2 FheBool XOR on the bedrrom RTX 3090 (WSL2, CUDA 13.0.88), resident 16-stream server key decompressed once in 2.583 s (residency check passed). Every timed config passed a decrypt-and-compare gate first. Batching alone did not amortize per-op cost (single-thread sweep flat at ~12 ms/op, 82–83 ops/s); throughput saturates at 4 streams and declines at 8–16. CPU comparison is single-threaded. Standalone TFHE-rs, not UMBRA custom PBS.'
     },
     batch: {
-      file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'claude-u3-batch.md',
+      file: 'umbra-batched-ntt-2026-12-02.csv', source: base + 'u3-batch.md',
       title: 'Resident batched fused-NTT throughput', unit: 'products/s',
       rows: [
         {label:'1', batch:1, gpu1024:11296, gpu4096:4476, us1024:88.5, us4096:223.4, speed1024:2.99, speed4096:2.29},
@@ -69,7 +69,7 @@
       note: 'U3 follow-up (01257be): one RTX 3090, device-resident buffers, cudaEvents, timed batches replicate a product; the correctness gate checked eight distinct random products at both N values. These are kernel throughput figures, not per-job latency or end-to-end PBS throughput. CPU reference is single-threaded and the N=1024 baseline varied substantially across runs.'
     },
     ntt: {
-      file: 'umbra-fused-ntt-2026-12-02.csv', source: base + 'claude-u3.md',
+      file: 'umbra-fused-ntt-2026-12-02.csv', source: base + 'u3.md',
       title: 'Fused negacyclic NTT multiplication', unit: 'µs',
       rows: [
         {label: 'N = 1024', n: 1024, cpu: 108.4, kernel: 88.3, call: 595.4, kernelSpeed: 1.23, callSpeed: 0.18},

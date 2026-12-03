@@ -5,7 +5,7 @@
 //! The design — gadget choice, the delta = q/4 PBS input encoding,
 //! modulus switching to 2N, the ternary-secret split into two binary
 //! CMux chains, the windowed lookup table, and the noise predictions
-//! the tests check — is stated in `docs/evidence/claude-u4.md` (Step 2)
+//! the tests check — is stated in `docs/evidence/u4.md` (Step 2)
 //! and summarised at each definition below.
 //!
 //! HONEST SCOPE: this is a *prototype* of the PBS path at teaching

@@ -42,7 +42,7 @@ sample extraction moves an RLWE ciphertext down to an LWE sample under
 the *same* secret read as a vector; `key_switch` in the LWE module moves
 it to a different (usually smaller) secret via a gadget-decomposed
 switching key (B = 2^10, l = 3), with the noise budget stated in the
-code and measured in docs/evidence/claude-u4.md. The switched sample is
+code and measured in docs/evidence/u4.md. The switched sample is
 what the PBS path consumes: U4 step 2 landed the CPU prototype of that
 path (RGSW external product + blind rotation in `pbs.rs`, identity and
 NOT lookups evaluated end to end — extract → blind rotate → extract →
