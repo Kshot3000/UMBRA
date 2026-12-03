@@ -28,6 +28,14 @@ INDEXER = 'https://indexer.preview.midnight.network/api/v4/graphql'
 COMMANDS = {
     'probe': ('CUDA backend probe', ['cargo','run','--release','--locked','-p','umbra-cuda','--features','cuda','--example','console_probe'], 'UMBRA_CUDA_PROBE_OK', True),
     'tally': ('CPU encrypted tally', ['cargo','run','--release','--locked','-p','umbra-node','--bin','umbra-tally-demo'], 'demo OK:', False),
+    'cpu-tests': ('CPU workspace verification', ['cargo','test','--locked','--workspace'], 'test result: ok', False),
+    'gpu-tests': ('CUDA workspace verification', ['cargo','test','--locked','--workspace','--features','umbra-cuda/cuda'], 'test result: ok', True),
+    'ntt': ('Batched NTT benchmark', ['cargo','run','--release','--locked','-p','umbra-cuda','--features','cuda','--example','ntt_batch_bench'], 'correctness gate: batch of 8 distinct products', True),
+    'pbs': ('U4R resident PBS benchmark', ['cargo','run','--release','--locked','-p','umbra-cuda','--features','cuda','--example','u4r_bench'], 'U4R_BENCH_DONE', True),
+    'gavel-gpu': ('Standalone TFHE-rs auction (8 workers)', ['python','backends/tfhe-rs/bench-silent-gavel.py','gpu','--workers','8','--jobs','96','--gpu','@GPU@'], 'JSON_CORRECTNESS', True),
+    'gavel-cpu': ('Standalone TFHE-rs auction (1 worker)', ['python','backends/tfhe-rs/bench-silent-gavel.py','cpu','--workers','1','--jobs','24'], 'JSON_CORRECTNESS', False),
+    'tfhe-gpu': ('Standalone TFHE-rs GPU latency', ['cargo','run','--release','--locked','--manifest-path','backends/tfhe-rs/gpu/Cargo.toml','--bin','umbra-eval-tfhe-gpu'], 'JSON_CORRECTNESS', True),
+    'tfhe-cpu': ('Standalone TFHE-rs CPU latency', ['cargo','run','--release','--locked','--manifest-path','backends/tfhe-rs/cpu/Cargo.toml','--bin','umbra-eval-tfhe-cpu'], 'JSON_CORRECTNESS', False),
 }
 def utc():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
