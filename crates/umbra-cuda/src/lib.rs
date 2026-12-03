@@ -61,6 +61,36 @@ mod ffi {
             psi_inv: u32,
             n_inv: u32,
         ) -> c_int;
+        #[allow(clippy::too_many_arguments)]
+        pub fn umbra_cuda_poly_mul_batch(
+            a: *const u32,
+            b: *const u32,
+            out: *mut u32,
+            batch: u32,
+            n: u32,
+            q: u32,
+            mu: u64,
+            omega: u32,
+            omega_inv: u32,
+            psi: u32,
+            psi_inv: u32,
+            n_inv: u32,
+        ) -> c_int;
+        #[allow(clippy::too_many_arguments)]
+        pub fn umbra_cuda_batch_us(
+            a: *const u32,
+            b: *const u32,
+            batch: u32,
+            n: u32,
+            q: u32,
+            mu: u64,
+            omega: u32,
+            omega_inv: u32,
+            psi: u32,
+            psi_inv: u32,
+            n_inv: u32,
+            reps: c_int,
+        ) -> f64;
     }
 }
 
@@ -220,6 +250,126 @@ pub fn cuda_kernel_only_us(
             ffi::umbra_cuda_kernel_only_us(
                 av.as_ptr(),
                 bv.as_ptr(),
+                n as u32,
+                q,
+                mu,
+                scalars[0],
+                scalars[1],
+                scalars[2],
+                scalars[3],
+                scalars[4],
+                reps as std::os::raw::c_int,
+            )
+        };
+        if us < 0.0 {
+            return Err(CudaError::KernelFailed(-1));
+        }
+        Ok(us)
+    }
+}
+
+/// Batched product on device: many independent negacyclic products in
+/// one call, one thread block per product. This is the coprocessor
+/// shape — a PBS external product is thousands of products, and they
+/// should be in flight across all SMs at once, not serialised through
+/// single-product calls. Correctness is the caller's gate (compare
+/// against `CpuNtt`), exactly as for [`cuda_poly_mul`].
+pub fn cuda_poly_mul_batch(
+    params: &dyn LatticeParams,
+    pairs: &[(Poly, Poly)],
+) -> Result<Vec<Poly>, CudaError> {
+    let n = params.n();
+    if !matches!(n, 1024 | 2048 | 4096) || pairs.is_empty() || pairs.len() > 65535 {
+        return Err(CudaError::UnsupportedSize);
+    }
+    if pairs.iter().any(|(a, b)| a.len() != n || b.len() != n) {
+        return Err(CudaError::UnsupportedSize);
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = pairs;
+        Err(CudaError::FeatureOff)
+    }
+    #[cfg(feature = "cuda")]
+    {
+        let batch = pairs.len();
+        let mut av: Vec<u32> = Vec::with_capacity(batch * n);
+        let mut bv: Vec<u32> = Vec::with_capacity(batch * n);
+        let mut scalars = [0u32; 5];
+        let mut q32 = 0u32;
+        let mut mu = 0u64;
+        for (i, (a, b)) in pairs.iter().enumerate() {
+            let (pa, pb, sc, q, m) = prep(params, a, b)?;
+            if i == 0 {
+                scalars = sc;
+                q32 = q;
+                mu = m;
+            }
+            av.extend_from_slice(&pa);
+            bv.extend_from_slice(&pb);
+        }
+        let mut out = vec![0u32; batch * n];
+        // SAFETY: av/bv hold batch*n u32s each; out holds batch*n; the
+        // FFI reads/writes exactly those extents.
+        let rc = unsafe {
+            ffi::umbra_cuda_poly_mul_batch(
+                av.as_ptr(),
+                bv.as_ptr(),
+                out.as_mut_ptr(),
+                batch as u32,
+                n as u32,
+                q32,
+                mu,
+                scalars[0],
+                scalars[1],
+                scalars[2],
+                scalars[3],
+                scalars[4],
+            )
+        };
+        if rc != 0 {
+            return Err(CudaError::KernelFailed(rc));
+        }
+        Ok(out
+            .chunks_exact(n)
+            .map(|c| Poly::new(c.iter().map(|&x| x as u64).collect(), params.q()))
+            .collect())
+    }
+}
+
+/// Batched kernel-only timing: one product's buffers are replicated to
+/// a batch of `batch`, resident on device, batch grid launched
+/// back-to-back. Returns microseconds PER PRODUCT — the throughput
+/// counterpart of [`cuda_kernel_only_us`].
+pub fn cuda_batch_us(
+    params: &dyn LatticeParams,
+    a: &Poly,
+    b: &Poly,
+    batch: usize,
+    reps: usize,
+) -> Result<f64, CudaError> {
+    let n = params.n();
+    if !matches!(n, 1024 | 2048 | 4096) || a.len() != n || b.len() != n || batch == 0 || batch > 65535
+    {
+        return Err(CudaError::UnsupportedSize);
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (a, b, batch, reps);
+        Err(CudaError::FeatureOff)
+    }
+    #[cfg(feature = "cuda")]
+    {
+        let (av, bv, scalars, q, mu) = prep(params, a, b)?;
+        let av: Vec<u32> = av.repeat(batch);
+        let bv: Vec<u32> = bv.repeat(batch);
+        // SAFETY: both buffers hold batch*n u32s; the FFI reads exactly
+        // those extents and writes only to its own allocations.
+        let us = unsafe {
+            ffi::umbra_cuda_batch_us(
+                av.as_ptr(),
+                bv.as_ptr(),
+                batch as u32,
                 n as u32,
                 q,
                 mu,
