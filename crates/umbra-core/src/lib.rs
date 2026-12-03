@@ -21,6 +21,7 @@ pub mod modarith;
 pub mod ntt;
 pub mod params;
 pub mod poly;
+pub mod rgsw;
 pub mod rlwe;
 pub mod rng;
 
@@ -32,7 +33,9 @@ pub use lwe::{
 pub use ntt::CpuNtt;
 pub use params::{BinaryPacker, CiphertextPacker, LatticeParams, NttBackend, RlweParams};
 pub use poly::Poly;
+pub use rgsw::{cmux, constant_poly, external_product, monomial, rgsw_encrypt, RgswCiphertext};
 pub use rlwe::{
-    ct_add, ct_scalar_mul, decrypt, encrypt, keygen, noise_estimate, RlweCiphertext, SecretKey,
+    ct_add, ct_scalar_mul, decrypt, encrypt, encrypt_raw_poly, keygen, noise_estimate,
+    RlweCiphertext, SecretKey,
 };
 pub use rng::Rng;

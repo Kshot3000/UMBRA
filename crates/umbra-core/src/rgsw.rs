@@ -1,0 +1,258 @@
+//! RGSW ciphertexts and the external product (U4 step 2).
+//!
+//! An RGSW ciphertext encrypts a polynomial mu under the RLWE secret s
+//! in gadget form: for each level j of the gadget (B, l) — the same
+//! gadget as LWE key switching (B = 2^10, l = 3) — it carries two RLWE
+//! encryptions of *raw* values (no delta scaling):
+//!
+//!   z_j = Enc(mu * s * B^j)      w_j = Enc(mu * B^j)
+//!
+//! The **external product** of an RLWE ciphertext ct = (A, B) (phase
+//! B - A*s = delta*m + e) with RGSW(mu) gadget-decomposes A and B into
+//! digit polynomials and recombines:
+//!
+//!   P = sum_j B_j (*) W_j   ->  phase(P) = mu*B + noise
+//!   Q = sum_j A_j (*) Z_j   ->  phase(Q) = mu*s*A + noise
+//!   ct (*) RGSW(mu) = P - Q ->  phase    = mu*(B - A*s) = mu*delta*m + noise
+//!
+//! where (*) is plaintext-polynomial x ciphertext multiplication.
+//! CMUX falls out immediately: CMUX(RGSW(bit), ct1, ct0) =
+//! ct0 + (ct1 - ct0) (*) RGSW(bit) decrypts to ct1's message when
+//! bit = 1 and ct0's when bit = 0 — the gate blind rotation is built
+//! from.
+//!
+//! Noise, stated before measurement (the U4 evidence doc reports the
+//! measured values): each digit-polynomial multiplication scales a
+//! fresh error (sigma = 3.2 per coefficient) by ~sqrt(N * E[d^2]) with
+//! digits d < B — sqrt(1024 * 3.5e5) * 3.2 ~ 6.1e4 per term; the
+//! product sums 2*l such terms across P and Q, predicting an infinity
+//! norm in the low 1e5 range against the q/4 ~ 2.5e8 decoding budget.
+//! Teaching parameters throughout: this is a correctness prototype of
+//! the PBS machinery, not a security claim.
+
+use crate::lwe::{gadget_decompose, GadgetParams};
+use crate::params::{LatticeParams, NttBackend, RlweParams};
+use crate::poly::Poly;
+use crate::rlwe::{encrypt_raw_poly, RlweCiphertext, SecretKey};
+use crate::rng::Rng;
+
+/// An RGSW ciphertext: `levels` pairs (z_j, w_j) as described above.
+#[derive(Clone, Debug)]
+pub struct RgswCiphertext {
+    pub rows: Vec<(RlweCiphertext, RlweCiphertext)>,
+    pub gadget: GadgetParams,
+}
+
+/// Encrypt the polynomial `mu` in RGSW form under `sk`.
+pub fn rgsw_encrypt<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    sk: &SecretKey,
+    mu: &Poly,
+    gadget: &GadgetParams,
+    rng: &mut Rng,
+) -> RgswCiphertext {
+    let q = params.q();
+    let mu_s = backend.poly_mul(params, mu, &sk.s);
+    let mut power = 1u64;
+    let mut rows = Vec::with_capacity(gadget.levels);
+    for _ in 0..gadget.levels {
+        let z_plain = mu_s.scalar_mul(power as i64);
+        let w_plain = mu.scalar_mul(power as i64);
+        let z = encrypt_raw_poly(params, backend, sk, &z_plain, rng);
+        let w = encrypt_raw_poly(params, backend, sk, &w_plain, rng);
+        rows.push((z, w));
+        power = crate::modarith::mulmod(power, gadget.base, q);
+    }
+    RgswCiphertext {
+        rows,
+        gadget: *gadget,
+    }
+}
+
+/// Coefficient-wise gadget decomposition of a polynomial: returns
+/// `levels` digit polynomials with coefficients < B that recombine to
+/// the input exactly.
+fn decompose_poly(x: &Poly, gadget: &GadgetParams) -> Vec<Poly> {
+    let q = x.q();
+    let mut levels: Vec<Vec<u64>> = vec![Vec::with_capacity(x.len()); gadget.levels];
+    for &c in x.iter() {
+        for (j, d) in gadget_decompose(c, gadget).into_iter().enumerate() {
+            levels[j].push(d);
+        }
+    }
+    levels.into_iter().map(|coeffs| Poly::new(coeffs, q)).collect()
+}
+
+/// Plaintext-polynomial x RLWE-ciphertext multiplication: scales the
+/// phase (message and noise alike) by the polynomial.
+fn ct_plain_mul<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    ct: &RlweCiphertext,
+    p: &Poly,
+) -> RlweCiphertext {
+    RlweCiphertext {
+        a: backend.poly_mul(params, &ct.a, p),
+        b: backend.poly_mul(params, &ct.b, p),
+    }
+}
+
+fn ct_sub(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    RlweCiphertext {
+        a: x.a.sub(&y.a),
+        b: x.b.sub(&y.b),
+    }
+}
+
+fn ct_add(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    RlweCiphertext {
+        a: x.a.add(&y.a),
+        b: x.b.add(&y.b),
+    }
+}
+
+fn zero_ct(params: &RlweParams) -> RlweCiphertext {
+    let z = Poly::new(vec![0u64; params.n()], params.q());
+    RlweCiphertext { a: z.clone(), b: z }
+}
+
+/// The external product ct (*) RGSW(mu): an RLWE ciphertext whose
+/// message is mu * m (polynomial product, negacyclic), where m is
+/// ct's message. See the module docs for the phase derivation.
+pub fn external_product<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    ct: &RlweCiphertext,
+    rgsw: &RgswCiphertext,
+) -> RlweCiphertext {
+    let a_digits = decompose_poly(&ct.a, &rgsw.gadget);
+    let b_digits = decompose_poly(&ct.b, &rgsw.gadget);
+    let mut p = zero_ct(params);
+    let mut q_ct = zero_ct(params);
+    for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+        p = ct_add(&p, &ct_plain_mul(params, backend, w, &b_digits[j]));
+        q_ct = ct_add(&q_ct, &ct_plain_mul(params, backend, z, &a_digits[j]));
+    }
+    ct_sub(&p, &q_ct)
+}
+
+/// CMUX gate: decrypts to ct1's message if the RGSW-encrypted bit is
+/// 1, ct0's if it is 0. The blind-rotation primitive.
+pub fn cmux<B: NttBackend>(
+    params: &RlweParams,
+    backend: &B,
+    rgsw_bit: &RgswCiphertext,
+    ct1: &RlweCiphertext,
+    ct0: &RlweCiphertext,
+) -> RlweCiphertext {
+    let diff = ct_sub(ct1, ct0);
+    let selected = external_product(params, backend, &diff, rgsw_bit);
+    ct_add(ct0, &selected)
+}
+
+/// The monomial X^k as a polynomial (0 <= k < N). Negative exponents
+/// (rotations the other way) are -X^(N-k) under the negacyclic ring;
+/// blind rotation constructs those where it needs them.
+pub fn monomial(params: &RlweParams, k: usize) -> Poly {
+    let mut coeffs = vec![0u64; params.n()];
+    coeffs[k % params.n()] = 1;
+    Poly::new(coeffs, params.q())
+}
+
+/// The constant polynomial c (coefficient 0 = c, rest 0).
+pub fn constant_poly(params: &RlweParams, c: u64) -> Poly {
+    let mut coeffs = vec![0u64; params.n()];
+    coeffs[0] = c % params.q();
+    Poly::new(coeffs, params.q())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ntt::CpuNtt;
+    use crate::rlwe::{decrypt, encrypt, keygen, noise_estimate};
+
+    const SEED: u64 = 0x00DB_1ADE_0000_0002;
+
+    fn setup() -> (RlweParams, CpuNtt, SecretKey, Rng) {
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xE57E);
+        let sk = keygen(&params, &mut rng);
+        (params, backend, sk, rng)
+    }
+
+    #[test]
+    fn external_product_with_one_and_zero() {
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let rgsw_one = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        let rgsw_zero = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 0), &gadget, &mut rng);
+        for trial in 0..10 {
+            let msg: Vec<u8> = (0..128).map(|_| rng.next_below(2) as u8).collect();
+            let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+            let id = external_product(&params, &backend, &ct, &rgsw_one);
+            let out = decrypt(&params, &backend, &sk, &id);
+            assert_eq!(&out[..128], &msg[..], "trial {trial}: mu=1 must preserve");
+            let zero = external_product(&params, &backend, &ct, &rgsw_zero);
+            let out0 = decrypt(&params, &backend, &sk, &zero);
+            assert!(out0[..128].iter().all(|&b| b == 0), "trial {trial}: mu=0 must erase");
+        }
+    }
+
+    #[test]
+    fn external_product_rotates_by_monomial() {
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let k = 7usize;
+        let rgsw_rot = rgsw_encrypt(&params, &backend, &sk, &monomial(&params, k), &gadget, &mut rng);
+        // A single 1 at position 3 must land at position 3 + k.
+        let mut msg = vec![0u8; 64];
+        msg[3] = 1;
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let rotated = external_product(&params, &backend, &ct, &rgsw_rot);
+        let out = decrypt(&params, &backend, &sk, &rotated);
+        assert_eq!(out[3 + k], 1, "rotated bit must land at 3+k");
+        assert_eq!(out[..64].iter().sum::<u8>(), 1, "exactly one bit set in the window");
+    }
+
+    #[test]
+    fn cmux_selects_both_ways() {
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let rgsw_one = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        let rgsw_zero = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 0), &gadget, &mut rng);
+        for trial in 0..10 {
+            let m1: Vec<u8> = (0..128).map(|_| rng.next_below(2) as u8).collect();
+            let m0: Vec<u8> = (0..128).map(|_| rng.next_below(2) as u8).collect();
+            let c1 = encrypt(&params, &backend, &sk, &m1, &mut rng);
+            let c0 = encrypt(&params, &backend, &sk, &m0, &mut rng);
+            let sel1 = cmux(&params, &backend, &rgsw_one, &c1, &c0);
+            assert_eq!(&decrypt(&params, &backend, &sk, &sel1)[..128], &m1[..], "trial {trial}: bit 1");
+            let sel0 = cmux(&params, &backend, &rgsw_zero, &c1, &c0);
+            assert_eq!(&decrypt(&params, &backend, &sk, &sel0)[..128], &m0[..], "trial {trial}: bit 0");
+        }
+    }
+
+    #[test]
+    fn external_product_noise_in_predicted_band() {
+        // Prediction (module docs): infinity norm in the low 1e5 range,
+        // far under the q/4 budget. Seeded and deterministic.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let rgsw_one = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        let budget = params.q / 4;
+        let mut worst = 0u64;
+        for _ in 0..10 {
+            let msg: Vec<u8> = (0..128).map(|_| rng.next_below(2) as u8).collect();
+            let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+            let prod = external_product(&params, &backend, &ct, &rgsw_one);
+            let n = noise_estimate(&params, &backend, &sk, &prod, &msg);
+            assert!(n < budget, "product noise {n} vs budget {budget}");
+            worst = worst.max(n);
+        }
+        assert!(worst > 1_000, "product noise {worst} implausibly small — the product is not happening");
+        assert!(worst < 10_000_000, "product noise {worst} far above the predicted band");
+    }
+}
