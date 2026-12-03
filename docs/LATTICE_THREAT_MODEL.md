@@ -81,3 +81,10 @@ Phase 3 parameter work (HERMES-U5).
   Lean 4 formalization). Assessment: asymptotic results, no practical
   break of deployed parameter sets; protections 1–8 adopted as U5
   acceptance criteria.
+- 2026-12-03 — Product-completion phase gate (see
+  `docs/evidence/product-completion.md`). Commitments 1–4 and 8
+  assessed MET for the finished prototype; commitments 5 (threshold
+  decryption), 6 (≥256-bit commitments) and 7 (key-rotation path)
+  recorded NOT implemented — stated limits of the prototype, and
+  blockers for any future production claim. No material change in
+  the attack picture since 2026-12-02.
