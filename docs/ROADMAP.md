@@ -49,23 +49,28 @@ NOT lookups evaluated end to end — extract → blind rotate → extract →
 key-switch → decrypt), and U4 step 3 ports the external product to the
 GPU behind the `umbra-cuda` seam.
 
-## Phase 2 — CUDA Kernel Optimisation & Benchmarking ⏳ (Hermes' lane)
+## Phase 2 — CUDA Kernel Optimisation & Benchmarking ✅
 
-See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
+Done (evidence: `docs/evidence/hermes-u2.md`, `u3.md`, `u3-batch.md`,
+`u4.md` incl. the U4R resident-API section). The historical task list
+is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
 
-- Evaluation harness comparing existing CUDA FHE backends — TFHE-rs
+- ✅ Evaluation harness comparing existing CUDA FHE backends — TFHE-rs
   (CUDA), PhantomFHE, HEonGPU — on RTX 3090 hardware: VRAM use, PBS
   latency, NTT throughput, all against a CPU baseline from `umbra-core`
   measured on the same machine.
-- Profile VRAM bandwidth vs SM utilisation during programmable
-  bootstrapping (the critique argues PBS / the external product, not
-  the standalone NTT, is the real bottleneck — Phase 2's first job is
-  to confirm or refute that with measurements).
-- Design and prototype a custom fused CUDA NTT kernel (radix and
-  synchronisation strategy stated up front; twist fused into the
-  edge stages), behind the existing `NttBackend` trait in `umbra-cuda`.
+- ✅ PBS / external-product cost profiled with measurements: the
+  external product, not the standalone NTT, is the bottleneck the
+  critique predicted — the measured end-to-end GPU bootstrap is
+  328.2 ms/PBS (U4R), with the sequential blind rotation unable to use
+  the batched E=512 external-product shape.
+- ✅ Custom fused CUDA NTT kernel (radix and synchronisation strategy
+  stated up front; twist fused into the edge stages), behind the
+  existing `NttBackend` trait in `umbra-cuda`, bit-for-bit gated
+  against the CPU reference; batched and resident external-product
+  APIs on top of it.
 
-## Phase 3 — Crypto-Agile Rust Abstraction Layer
+## Phase 3 — Crypto-Agile Rust Abstraction Layer ✅ (except production samplers)
 
 - Harden the Phase 1 traits into the real abstraction: CPU reference,
   custom CUDA kernels, and future backends interchangeable per job.
@@ -83,25 +88,48 @@ See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
   `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
   cost model, production sets carry margin over the minimum, and the
   cryptanalysis frontier is reviewed at every phase gate.
-- ⏳ Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
-  Phase 1 sampler interfaces.
-- Known-answer test vectors shared across every backend.
+- ❌ Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
+  Phase 1 sampler interfaces — **not implemented**; this is the one
+  open Phase 3 item and a stated limit of the finished prototype.
+  Two-limb (RNS-modulus) encryption is likewise not implemented: the
+  RNS layer is representation + exact multiplication.
+- ✅ Known-answer test vectors shared across every backend (the CPU
+  reference is the oracle for every GPU gate).
 
-## Phase 4 — Midnight Compact Bridge & Coprocessor Demo
+## Phase 4 — Midnight Compact Bridge & Coprocessor Demo ✅ (prototype)
 
-- Compact contract storing **hash-only commitments** (Compact has no
-  FHE types; ciphertexts stay off-chain), asynchronous
-  commit → compute → settle job flow (types sketched in
-  `umbra-midnight`).
-- Worker daemon (grown from the `umbra-node` stub) pulling jobs,
-  computing off-chain, posting output commitments + attestations.
-  Verifiable execution starts as attestation + spot-check /
-  optimistic re-execution — *not* a claimed ZK proof of the FHE
-  evaluation (see critique §5).
-- Demo: an encrypted-tally variant of **Silent Gavel**, the sealed-bid
-  auction already live on Midnight Preview in the Midnight Dapps work —
-  restricted to addition-only tallying first, so the demo is honest
-  about what the cryptography can actually do.
+Done as a prototype (evidence: `docs/evidence/u6.md`).
+
+- ✅ Compact contract storing **hash-only commitments** (Compact has
+  no FHE types; ciphertexts stay off-chain), asynchronous
+  commit → compute → settle job flow in `umbra-midnight`; the
+  contract (`contracts/umbra-tally.compact`) compiles with
+  `compact 0.5.3` and is **not deployed**.
+- Worker flow (in-process prototype, grown from the `umbra-node`
+  demos) pulling a job, re-verifying every input commitment before
+  any arithmetic, computing off-chain, and settling with an
+  attestation that labels itself not-a-proof. A networked worker
+  daemon is future work. Verifiable execution starts as attestation
+  + spot-check / optimistic re-execution — *not* a claimed ZK proof
+  of the FHE evaluation (see critique §5).
+- ✅ Demo: an encrypted-tally variant of **Silent Gavel**, the
+  sealed-bid auction already live on Midnight Preview in the Midnight
+  Dapps work — restricted to addition-only tallying, so the demo is
+  honest about what the cryptography can actually do. Winner
+  selection via the PBS path is future work.
 - Open design problems parked here, not solved silently: threshold
   key generation and smudging noise, worker payment / anti-spam
-  economics, metadata leakage through the on-chain footprint.
+  economics, metadata leakage through the on-chain footprint, a real
+  ≥256-bit commitment hash shared by the Rust prototype and the
+  contract, and a re-encryption / key-rotation path for retired
+  parameter sets.
+
+## Product completion
+
+The finished-prototype gate — demo end to end, docs coherent with
+every claim tied to evidence, honest limits, full suite green on the
+test machine, and a phase-gate review against
+`docs/LATTICE_THREAT_MODEL.md` — is recorded in
+`docs/evidence/product-completion.md`. "Finished" means a finished
+**prototype**: no production-FHE claim is made anywhere in this repo
+beyond what the U5 estimator runs support.
