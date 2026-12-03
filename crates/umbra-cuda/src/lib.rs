@@ -216,6 +216,10 @@ fn prep(
     }
     let n = params.n();
     let q = params.q();
+    assert_eq!(a.len(), n, "operand length must equal the ring degree");
+    assert_eq!(b.len(), n, "operand length must equal the ring degree");
+    assert_eq!(a.q(), q, "operand modulus must match the parameters");
+    assert_eq!(b.q(), q, "operand modulus must match the parameters");
     let concrete = RlweParams {
         n,
         q,
@@ -223,12 +227,14 @@ fn prep(
         sigma: params.sigma(),
         // Only root material is read from this reconstruction; the set
         // is matched to the modulus so the value stays self-consistent.
-        set: if q == RlweParams::Q2 {
-            umbra_core::params::ParamSet::v2()
-        } else {
-            umbra_core::params::ParamSet::v1()
-        },
+        // for_modulus panics on an unregistered modulus rather than
+        // silently defaulting to the v1 set.
+        set: umbra_core::params::ParamSet::for_modulus(q),
     };
+    // The rebuild takes n and primitive_root from an arbitrary
+    // LatticeParams impl; for_modulus only vouches for q. Validate the
+    // whole set before deriving root material from it.
+    concrete.validate();
     let psi = negacyclic_twist_root(&concrete);
     let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
     let scalars = [
