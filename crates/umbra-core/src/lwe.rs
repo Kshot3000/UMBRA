@@ -347,6 +347,14 @@ impl GadgetParams {
 /// Base-B decomposition of a field element: returns `levels` digits
 /// d_0..d_{l-1}, each < B, with sum_j d_j * B^j == x (exactly, since
 /// x < q <= B^levels).
+///
+/// Panics if `x >= B^levels`: exactness is a correctness contract, not a
+/// debug hint. `GadgetParams::new` checks coverage against q, but the
+/// fields are public, so a struct-literal gadget can bypass that check —
+/// this assert is the release-active backstop at the one choke point
+/// every decomposition (key switching, the RGSW external product,
+/// `decompose_poly`) flows through. Failing loudly here beats silently
+/// dropping the high digits and corrupting the ciphertext downstream.
 pub fn gadget_decompose(x: u64, gadget: &GadgetParams) -> Vec<u64> {
     let mut digits = Vec::with_capacity(gadget.levels);
     let mut rest = x;
@@ -354,7 +362,7 @@ pub fn gadget_decompose(x: u64, gadget: &GadgetParams) -> Vec<u64> {
         digits.push(rest % gadget.base);
         rest /= gadget.base;
     }
-    debug_assert_eq!(rest, 0, "decomposition must be exact: B^levels >= q > x");
+    assert_eq!(rest, 0, "decomposition must be exact: B^levels >= q > x");
     digits
 }
 
@@ -557,6 +565,18 @@ mod tests {
             power = mulmod(power, gadget.base, q);
         }
         assert_eq!(back, q - 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "decomposition must be exact")]
+    fn gadget_decompose_rejects_value_beyond_coverage() {
+        // Struct-literal construction bypasses GadgetParams::new's coverage
+        // check: base^levels = 2^4 = 16 cannot represent 100. The exactness
+        // contract must fail loudly in every build mode — a debug-only
+        // guard would let a release build silently drop the high digits
+        // and corrupt every key-switch / external product using them.
+        let gadget = GadgetParams { base: 2, levels: 4 };
+        let _ = gadget_decompose(100, &gadget);
     }
 
     /// Source (extraction dimension 1024) -> target (512) switch setup.
