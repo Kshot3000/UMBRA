@@ -69,16 +69,19 @@ See `docs/HERMES_BRIEF.md` for the ready-to-start task list (HERMES-U1…U3).
 
 - Harden the Phase 1 traits into the real abstraction: CPU reference,
   custom CUDA kernels, and future backends interchangeable per job.
-- Parameter sets as immutable, content-addressed, versioned objects;
+- ✅ Parameter sets as immutable, content-addressed, versioned objects;
   every ciphertext and commitment carries its parameter-set id.
-- RNS support: multiple ~30-bit NTT-prime limbs, limb count treated as
-  a noise/security decision and checked with a lattice estimator
-  before any parameter set is described as secure.
-- Lattice threat model: parameter work follows
+  (U5 steps 1, `ParamSet` v1/v2; evidence `docs/evidence/u5.md`.)
+- ✅ RNS support: multiple ~30-bit NTT-prime limbs — second limb
+  q2 = 897581057 verified prime with CRT recombination exact and the
+  product gate green at every N. (U5 step 2; `crates/umbra-core/src/rns.rs`.)
+- ⏳ Lattice estimator runs against each set (inputs + verbatim
+  outputs, quantum cost model included) — the step that decides
+  whether any set earns a security label. Threat model:
   `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
   cost model, production sets carry margin over the minimum, and the
   cryptanalysis frontier is reviewed at every phase gate.
-- Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
+- ⏳ Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
   Phase 1 sampler interfaces.
 - Known-answer test vectors shared across every backend.
 

@@ -38,6 +38,80 @@ pub trait LatticeParams: std::fmt::Debug {
     }
 }
 
+/// A versioned, content-addressed parameter set (U5 step 1). The id
+/// is FNV-1a over the canonical encoding (version, limbs, root, sigma
+/// bits) — a content address, NOT a cryptographic commitment; a
+/// SHA-256 address is the named production follow-up. Two sets that
+/// differ in any field have different ids, and the id is what
+/// ciphertexts and commitments carry so a set is never silently
+/// swapped for another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParamSet {
+    pub version: u32,
+    /// RNS limbs (moduli), in order. One limb for the Phase 1 sets.
+    pub limbs: Vec<u64>,
+    pub primitive_root: u64,
+    pub sigma_bits: u64,
+    pub id: u64,
+}
+
+impl ParamSet {
+    fn content_id(version: u32, limbs: &[u64], primitive_root: u64, sigma: f64) -> u64 {
+        let mut h: u64 = 14_695_981_039_346_656_037;
+        let mut mix = |bytes: &[u8]| {
+            for &b in bytes {
+                h ^= b as u64;
+                h = h.wrapping_mul(1_099_511_628_211);
+            }
+        };
+        mix(&version.to_le_bytes());
+        for &limb in limbs {
+            mix(&limb.to_le_bytes());
+        }
+        mix(&primitive_root.to_le_bytes());
+        mix(&sigma.to_bits().to_le_bytes());
+        h
+    }
+
+    pub fn new(version: u32, limbs: Vec<u64>, primitive_root: u64, sigma: f64) -> Self {
+        let id = Self::content_id(version, &limbs, primitive_root, sigma);
+        Self {
+            version,
+            limbs,
+            primitive_root,
+            sigma_bits: sigma.to_bits(),
+            id,
+        }
+    }
+
+    /// Version 1: the Phase 1 values, unchanged.
+    pub fn v1() -> Self {
+        Self::new(1, vec![RlweParams::Q], RlweParams::PRIMITIVE_ROOT, 3.2)
+    }
+
+    /// Version 2: the same shape over the second ~30-bit NTT prime
+    /// q2 = 897581057 = 107 * 2^23 + 1 (verified in the RNS tests).
+    pub fn v2() -> Self {
+        Self::new(2, vec![RlweParams::Q2], RlweParams::PRIMITIVE_ROOT, 3.2)
+    }
+
+    /// The set for a known single-limb modulus (used where code
+    /// rebuilds concrete params from trait values, e.g. `CpuNtt`).
+    /// Panics on an unknown modulus — an unregistered prime must be
+    /// added as a versioned set, never silently defaulted.
+    pub fn for_modulus(q: u64) -> Self {
+        match q {
+            RlweParams::Q => Self::v1(),
+            RlweParams::Q2 => Self::v2(),
+            _ => panic!("no versioned parameter set for modulus {q}"),
+        }
+    }
+
+    pub fn sigma(&self) -> f64 {
+        f64::from_bits(self.sigma_bits)
+    }
+}
+
 /// The concrete Phase 1 parameter set.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RlweParams {
@@ -45,6 +119,8 @@ pub struct RlweParams {
     pub q: u64,
     pub primitive_root: u64,
     pub sigma: f64,
+    /// The versioned set this instance belongs to (U5 step 1).
+    pub set: ParamSet,
 }
 
 impl Default for RlweParams {
@@ -56,20 +132,37 @@ impl Default for RlweParams {
 impl RlweParams {
     pub const Q: u64 = 998_244_353;
     pub const PRIMITIVE_ROOT: u64 = 3;
+    /// Second ~30-bit NTT prime (U5 step 2): 897581057 = 107 * 2^23 + 1,
+    /// primitive root 3. Primality and the twist-root order are verified
+    /// in `rns.rs` tests, not taken on faith.
+    pub const Q2: u64 = 897_581_057;
 
     pub fn new(n: usize) -> Self {
+        Self::with_set(n, ParamSet::v1())
+    }
+
+    /// Build from an explicit versioned set (single-limb sets only;
+    /// multi-limb configurations live in `RnsParams`).
+    pub fn with_set(n: usize, set: ParamSet) -> Self {
         assert!(
             matches!(n, 1024 | 2048 | 4096),
             "Phase 1 supports N in {{1024, 2048, 4096}}, got {n}"
         );
+        assert_eq!(set.limbs.len(), 1, "RlweParams takes a single-limb set");
         let p = Self {
             n,
-            q: Self::Q,
-            primitive_root: Self::PRIMITIVE_ROOT,
-            sigma: 3.2,
+            q: set.limbs[0],
+            primitive_root: set.primitive_root,
+            sigma: set.sigma(),
+            set,
         };
         p.validate();
         p
+    }
+
+    /// The content-addressed id of this instance's parameter set.
+    pub fn set_id(&self) -> u64 {
+        self.set.id
     }
 
     /// Fail fast if the parameters cannot support a negacyclic NTT:
@@ -162,5 +255,58 @@ mod tests {
         let packed = BinaryPacker.pack(&p, &msg);
         let out = BinaryPacker.unpack(&p, &packed);
         assert_eq!(&out[..msg.len()], &msg[..]);
+    }
+
+    #[test]
+    fn set_ids_are_stable_and_distinct() {
+        // Content addressing: same values -> same id across constructions,
+        // different values -> different id; v1 values unchanged.
+        assert_eq!(ParamSet::v1().id, ParamSet::v1().id);
+        assert_ne!(ParamSet::v1().id, ParamSet::v2().id);
+        assert_eq!(ParamSet::v1().limbs, vec![RlweParams::Q]);
+        assert_eq!(ParamSet::v2().limbs, vec![RlweParams::Q2]);
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, ParamSet::v2());
+        assert_eq!(p1.set_id(), ParamSet::v1().id);
+        assert_eq!(p2.set_id(), ParamSet::v2().id);
+        assert_ne!(p1.set_id(), p2.set_id());
+    }
+
+    #[test]
+    fn v1_and_v2_coexist_and_cross_set_reads_are_rejected() {
+        // Step 1 acceptance: two sets coexist in one run, and a
+        // ciphertext created under one is rejected — not mis-decoded —
+        // when read under the other.
+        use crate::rlwe::{decrypt, encrypt, keygen, params_match};
+        use crate::rng::Rng;
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, ParamSet::v2());
+        let mut rng = Rng::from_seed(0x00DB_1ADE_0000_0007);
+        let sk1 = keygen(&p1, &mut rng);
+        let sk2 = keygen(&p2, &mut rng);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct1 = encrypt(&p1, &crate::ntt::CpuNtt, &sk1, &msg, &mut rng);
+        let ct2 = encrypt(&p2, &crate::ntt::CpuNtt, &sk2, &msg, &mut rng);
+        assert!(params_match(&ct1, &p1));
+        assert!(params_match(&ct2, &p2));
+        assert!(!params_match(&ct1, &p2), "v1 ct must not match v2 params");
+        assert!(!params_match(&ct2, &p1), "v2 ct must not match v1 params");
+        assert_eq!(&decrypt(&p1, &crate::ntt::CpuNtt, &sk1, &ct1)[..64], &msg[..]);
+        assert_eq!(&decrypt(&p2, &crate::ntt::CpuNtt, &sk2, &ct2)[..64], &msg[..]);
+    }
+
+    #[test]
+    #[should_panic(expected = "across parameter sets")]
+    fn cross_set_add_panics() {
+        use crate::rlwe::{ct_add, encrypt, keygen};
+        use crate::rng::Rng;
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, ParamSet::v2());
+        let mut rng = Rng::from_seed(0x00DB_1ADE_0000_0008);
+        let sk1 = keygen(&p1, &mut rng);
+        let sk2 = keygen(&p2, &mut rng);
+        let ct1 = encrypt(&p1, &crate::ntt::CpuNtt, &sk1, &[1], &mut rng);
+        let ct2 = encrypt(&p2, &crate::ntt::CpuNtt, &sk2, &[1], &mut rng);
+        let _ = ct_add(&ct1, &ct2);
     }
 }

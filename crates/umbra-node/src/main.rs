@@ -65,6 +65,7 @@ fn main() {
         job_id: "demo-silent-gavel-xor".to_string(),
         ciphertext_commitment: ciphertext_commitment(&ct_a),
         ring_degree: params.n,
+        params_id: ct_a.params_id,
     };
     println!(
         "commit: job={} ring_degree={} ct_a commitment={:#018x}",

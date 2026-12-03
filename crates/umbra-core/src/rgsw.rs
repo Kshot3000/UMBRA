@@ -96,26 +96,35 @@ fn ct_plain_mul<B: NttBackend>(
     RlweCiphertext {
         a: backend.poly_mul(params, &ct.a, p),
         b: backend.poly_mul(params, &ct.b, p),
+        params_id: ct.params_id,
     }
 }
 
 fn ct_sub(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    assert_eq!(x.params_id, y.params_id, "ct_sub across parameter sets");
     RlweCiphertext {
         a: x.a.sub(&y.a),
         b: x.b.sub(&y.b),
+        params_id: x.params_id,
     }
 }
 
 fn ct_add(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    assert_eq!(x.params_id, y.params_id, "ct_add across parameter sets");
     RlweCiphertext {
         a: x.a.add(&y.a),
         b: x.b.add(&y.b),
+        params_id: x.params_id,
     }
 }
 
 fn zero_ct(params: &RlweParams) -> RlweCiphertext {
     let z = Poly::new(vec![0u64; params.n()], params.q());
-    RlweCiphertext { a: z.clone(), b: z }
+    RlweCiphertext {
+        a: z.clone(),
+        b: z,
+        params_id: params.set_id(),
+    }
 }
 
 /// The external product ct (*) RGSW(mu): an RLWE ciphertext whose

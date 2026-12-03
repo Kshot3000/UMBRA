@@ -455,6 +455,7 @@ pub fn gpu_external_product_batch(
         out.push(umbra_core::RlweCiphertext {
             a: pa.sub(&qa),
             b: pb.sub(&qb),
+            params_id: cts[e].params_id,
         });
     }
     Ok(out)

@@ -48,6 +48,17 @@ pub struct SecretKey {
 pub struct RlweCiphertext {
     pub a: Poly,
     pub b: Poly,
+    /// Content-addressed id of the parameter set this ciphertext was
+    /// made under (U5 step 1). Homomorphic operations assert matching
+    /// ids; a ciphertext read under the wrong set is rejected by
+    /// `params_match`, never silently mis-decoded.
+    pub params_id: u64,
+}
+
+/// True when this ciphertext belongs to `params`' parameter set.
+/// The rejection gate for cross-set reads.
+pub fn params_match(ct: &RlweCiphertext, params: &RlweParams) -> bool {
+    ct.params_id == params.set_id()
 }
 
 pub fn keygen(params: &RlweParams, rng: &mut Rng) -> SecretKey {
@@ -106,7 +117,11 @@ pub fn encrypt_raw_poly<B: NttBackend>(
     let e = gaussian_poly(params, rng);
     let a_s = backend.poly_mul(params, &a, &sk.s);
     let b = a_s.add(&e).add(plain);
-    RlweCiphertext { a, b }
+    RlweCiphertext {
+        a,
+        b,
+        params_id: params.set_id(),
+    }
 }
 
 /// Encrypt a packed message polynomial (raw 0/1 coefficients).
@@ -201,10 +216,18 @@ pub fn noise_estimate<B: NttBackend>(
 }
 
 /// Homomorphic addition. Plaintexts add in (Z/2)^N; noises add too.
+/// Adding ciphertexts from different parameter sets is a defect and
+/// panics — cross-set mixing must be caught, never computed.
 pub fn ct_add(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    assert_eq!(
+        x.params_id, y.params_id,
+        "ct_add across parameter sets: {:#x} vs {:#x}",
+        x.params_id, y.params_id
+    );
     RlweCiphertext {
         a: x.a.add(&y.a),
         b: x.b.add(&y.b),
+        params_id: x.params_id,
     }
 }
 
@@ -214,6 +237,7 @@ pub fn ct_scalar_mul(x: &RlweCiphertext, k: i64) -> RlweCiphertext {
     RlweCiphertext {
         a: x.a.scalar_mul(k),
         b: x.b.scalar_mul(k),
+        params_id: x.params_id,
     }
 }
 
