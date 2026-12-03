@@ -37,12 +37,13 @@ From scratch, std-only Rust, no external FHE libraries:
 
 Explicitly **not** in Phase 1: bootstrapping / PBS, ciphertext×ciphertext
 multiplication, RGSW, threshold keys, any GPU code, any Compact contract,
-any security claim. **LWE key switching** is also not in yet: sample
-extraction (above) moves an RLWE ciphertext down to an LWE sample under
-the *same* secret read as a vector; switching that sample to a different
-(usually smaller) secret needs a gadget-decomposed switching key and a
-new noise budget, and is the next LWE step — it belongs with the Phase 2
-bootstrapping work, where the switched sample is what PBS consumes.
+any security claim. **LWE key switching** landed in U4 (after Phase 1):
+sample extraction moves an RLWE ciphertext down to an LWE sample under
+the *same* secret read as a vector; `key_switch` in the LWE module moves
+it to a different (usually smaller) secret via a gadget-decomposed
+switching key (B = 2^10, l = 3), with the noise budget stated in the
+code and measured in docs/evidence/claude-u4.md. The switched sample is
+what the PBS path (U4 steps 2–3) consumes.
 
 ## Phase 2 — CUDA Kernel Optimisation & Benchmarking ⏳ (Hermes' lane)
 
