@@ -265,14 +265,25 @@ pub fn extract_lwe_sample(
     let params = LweParams::new(n);
     // s' is the ring secret read as a signed coefficient vector.
     let s: Vec<i64> = rlwe_sk.s.iter().map(|&c| centred(c, q)).collect();
+    let lwe_ct = extract_lwe_ciphertext(ct);
+    (params, LweSecretKey { s }, lwe_ct)
+}
+
+/// Ciphertext-only half of sample extraction: reindex an RLWE
+/// ciphertext's `a` polynomial and take b_0 (see `extract_lwe_sample`
+/// for the derivation). An evaluator who does not hold the ring secret
+/// — the PBS path in `pbs.rs` — uses this; the secret-side derivation
+/// of the extracted key stays in `extract_lwe_sample`.
+pub fn extract_lwe_ciphertext(ct: &RlweCiphertext) -> LweCiphertext {
+    let n = ct.a.len();
+    let q = ct.a.q();
     // a'_0 = a_0; a'_i = -a_{N-i} for i >= 1 (the X^N = -1 fold).
     let mut a = vec![0u64; n];
     a[0] = ct.a[0];
     for i in 1..n {
         a[i] = negmod(ct.a[n - i], q);
     }
-    let lwe_ct = LweCiphertext { a, b: ct.b[0] };
-    (params, LweSecretKey { s }, lwe_ct)
+    LweCiphertext { a, b: ct.b[0] }
 }
 
 /// Re-export helper so callers can build an RLWE message polynomial

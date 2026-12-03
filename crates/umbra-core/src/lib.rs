@@ -20,6 +20,7 @@ pub mod lwe;
 pub mod modarith;
 pub mod ntt;
 pub mod params;
+pub mod pbs;
 pub mod poly;
 pub mod rgsw;
 pub mod rlwe;
