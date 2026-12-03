@@ -125,6 +125,15 @@ pub fn encrypt_raw_poly<B: NttBackend>(
 }
 
 /// Encrypt a packed message polynomial (raw 0/1 coefficients).
+///
+/// The 0/1 contract is enforced here, release-active: this entry point
+/// bypasses `BinaryPacker` (which gates its own inputs), and an
+/// unchecked coefficient is silently re-encoded by the delta scaling —
+/// 2 scales to 2*delta = q-1, which decodes as bit 0, and q-1 scales
+/// to delta+1, which decodes as bit 1. A caller who built the message
+/// polynomial by hand got a different plaintext than they asked for,
+/// with no error anywhere. Arbitrary ring elements remain available
+/// through `encrypt_raw_poly`, which is the documented raw primitive.
 pub fn encrypt_poly<B: NttBackend>(
     params: &RlweParams,
     backend: &B,
@@ -132,6 +141,11 @@ pub fn encrypt_poly<B: NttBackend>(
     msg: &Poly,
     rng: &mut Rng,
 ) -> RlweCiphertext {
+    assert!(
+        msg.iter().all(|&c| c <= 1),
+        "encrypt_poly takes raw 0/1 message coefficients; \
+         use encrypt_raw_poly for arbitrary ring elements"
+    );
     let delta_m = msg.scalar_mul(params.delta() as i64);
     encrypt_raw_poly(params, backend, sk, &delta_m, rng)
 }
@@ -265,6 +279,44 @@ mod tests {
             let out = decrypt(&params, &backend, &sk, &ct);
             assert_eq!(&out[..msg.len()], &msg[..], "trial {trial}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "encrypt_poly takes raw 0/1 message coefficients")]
+    fn encrypt_poly_rejects_coefficient_two() {
+        // Probe-verified silent on main: coefficient 2 scales to
+        // 2*delta = q-1 and decodes as bit 0 — a different plaintext
+        // than the caller asked for, with no error anywhere.
+        let (params, backend, sk, mut rng) = setup2();
+        let mut coeffs = vec![0u64; params.n];
+        coeffs[0] = 2;
+        let msg = Poly::new(coeffs, params.q);
+        let _ = encrypt_poly(&params, &backend, &sk, &msg, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "encrypt_poly takes raw 0/1 message coefficients")]
+    fn encrypt_poly_rejects_coefficient_minus_one() {
+        // Probe-verified silent on main: coefficient q-1 (=-1) scales
+        // to delta+1 and decodes as bit 1.
+        let (params, backend, sk, mut rng) = setup2();
+        let mut coeffs = vec![0u64; params.n];
+        coeffs[params.n - 1] = params.q - 1;
+        let msg = Poly::new(coeffs, params.q);
+        let _ = encrypt_poly(&params, &backend, &sk, &msg, &mut rng);
+    }
+
+    #[test]
+    fn encrypt_poly_accepts_bit_coefficients_at_every_position() {
+        // Positive control: the gate must not reject legitimate bit
+        // polynomials, including bits in the last coefficient (the
+        // rejection tests above probe positions 0 and N-1).
+        let (params, backend, sk, mut rng) = setup2();
+        let msg_bits: Vec<u8> = (0..params.n).map(|i| (i % 2) as u8).collect();
+        let msg = BinaryPacker.pack(&params, &msg_bits);
+        let ct = encrypt_poly(&params, &backend, &sk, &msg, &mut rng);
+        let out = decrypt(&params, &backend, &sk, &ct);
+        assert_eq!(&out[..], &msg_bits[..]);
     }
 
     #[test]
