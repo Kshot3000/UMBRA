@@ -1,1 +1,7 @@
 target/
+contracts/managed/
+contracts/node_modules/
+contracts/live-preview/tally-manifest.json
+contracts/live-preview/live-run-results.json
+contracts/live-preview/umbra-tally-live-preview/
+contracts/live-preview/logs/
