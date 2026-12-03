@@ -167,6 +167,7 @@ impl NttBackend for CpuNtt {
             q: params.q(),
             primitive_root: params.primitive_root(),
             sigma: params.sigma(),
+            set: crate::params::ParamSet::for_modulus(params.q()),
         };
         if a.len() < 16 {
             // Tiny inputs (unit tests): naive is faster and simpler.

@@ -196,6 +196,13 @@ fn prep(
         q,
         primitive_root: params.primitive_root(),
         sigma: params.sigma(),
+        // Only root material is read from this reconstruction; the set
+        // is matched to the modulus so the value stays self-consistent.
+        set: if q == RlweParams::Q2 {
+            umbra_core::params::ParamSet::v2()
+        } else {
+            umbra_core::params::ParamSet::v1()
+        },
     };
     let psi = negacyclic_twist_root(&concrete);
     let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
@@ -455,6 +462,7 @@ pub fn gpu_external_product_batch(
         out.push(umbra_core::RlweCiphertext {
             a: pa.sub(&qa),
             b: pb.sub(&qb),
+            params_id: cts[e].params_id,
         });
     }
     Ok(out)

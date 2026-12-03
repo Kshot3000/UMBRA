@@ -42,9 +42,11 @@ pub use crate::rgsw::{external_product, RgswCiphertext};
 /// Component-wise RLWE subtraction (the blind-rotation step arithmetic
 /// below works in differences of ciphertexts).
 fn ct_sub(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
+    assert_eq!(x.params_id, y.params_id, "ct_sub across parameter sets");
     RlweCiphertext {
         a: x.a.sub(&y.a),
         b: x.b.sub(&y.b),
+        params_id: x.params_id,
     }
 }
 
@@ -105,6 +107,7 @@ pub fn ct_monomial_mul(ct: &RlweCiphertext, exp: i64) -> RlweCiphertext {
     RlweCiphertext {
         a: poly_monomial_mul(&ct.a, exp),
         b: poly_monomial_mul(&ct.b, exp),
+        params_id: ct.params_id,
     }
 }
 
@@ -221,6 +224,7 @@ pub fn blind_rotate<B: NttBackend>(
     let mut acc = RlweCiphertext {
         a: Poly::zero(n, q),
         b: lut_poly.scalar_mul(params.delta() as i64),
+        params_id: params.set_id(),
     };
     acc = ct_monomial_mul(&acc, -(b_sw as i64));
 

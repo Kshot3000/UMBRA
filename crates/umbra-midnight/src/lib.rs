@@ -18,12 +18,15 @@ use std::hash::{Hash, Hasher};
 use umbra_core::RlweCiphertext;
 
 /// Serialise a ciphertext deterministically (little-endian coefficients,
-/// `a` then `b`) for hashing / transport.
+/// `a` then `b`, then the parameter-set id) for hashing / transport.
+/// The id is part of the bytes, so the same coefficients under two
+/// parameter sets serialise — and commit — differently (U5 step 1).
 pub fn ciphertext_bytes(ct: &RlweCiphertext) -> Vec<u8> {
-    let mut out = Vec::with_capacity((ct.a.len() + ct.b.len()) * 8);
+    let mut out = Vec::with_capacity((ct.a.len() + ct.b.len()) * 8 + 8);
     for c in ct.a.iter().chain(ct.b.iter()) {
         out.extend_from_slice(&c.to_le_bytes());
     }
+    out.extend_from_slice(&ct.params_id.to_le_bytes());
     out
 }
 
@@ -46,6 +49,9 @@ pub struct CommitRequest {
     pub ciphertext_commitment: u64,
     /// Length in coefficients of each ciphertext polynomial (N).
     pub ring_degree: usize,
+    /// Parameter-set id the committed ciphertext was made under (U5
+    /// step 1): a commitment names its exact parameter set.
+    pub params_id: u64,
 }
 
 /// Compute (off-chain): a worker pulls a job like this. `operation` is a
@@ -119,5 +125,21 @@ mod tests {
         let settle = job.settle_for(&ct2, "test");
         assert_eq!(settle.job_id, "demo-1");
         assert_eq!(settle.output_commitment, ciphertext_commitment(&ct2));
+    }
+
+    #[test]
+    fn commitment_names_the_parameter_set() {
+        // U5 step 1: the same message under v1 and v2 must commit
+        // differently — a commitment names its exact parameter set.
+        use umbra_core::{ParamSet, RlweParams};
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, ParamSet::v2());
+        let mut rng = Rng::from_seed(12);
+        let sk1 = keygen(&p1, &mut rng);
+        let sk2 = keygen(&p2, &mut rng);
+        let ct1 = encrypt(&p1, &CpuNtt, &sk1, &[1, 0, 1], &mut rng);
+        let ct2 = encrypt(&p2, &CpuNtt, &sk2, &[1, 0, 1], &mut rng);
+        assert_ne!(ciphertext_bytes(&ct1), ciphertext_bytes(&ct2));
+        assert_ne!(ciphertext_commitment(&ct1), ciphertext_commitment(&ct2));
     }
 }

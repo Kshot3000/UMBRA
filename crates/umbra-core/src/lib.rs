@@ -25,6 +25,7 @@ pub mod poly;
 pub mod rgsw;
 pub mod rlwe;
 pub mod rng;
+pub mod rns;
 
 pub use lwe::{
     extract_lwe_sample, gadget_decompose, key_switch, key_switch_keygen, lwe_add, lwe_decrypt,
@@ -32,13 +33,16 @@ pub use lwe::{
     KeySwitchKey, LweCiphertext, LweParams, LweSecretKey,
 };
 pub use ntt::CpuNtt;
-pub use params::{BinaryPacker, CiphertextPacker, LatticeParams, NttBackend, RlweParams};
+pub use params::{
+    BinaryPacker, CiphertextPacker, LatticeParams, NttBackend, ParamSet, RlweParams,
+};
+pub use rns::{rns_poly_mul, RnsParams, RnsPoly};
 pub use poly::Poly;
 pub use rgsw::{
     cmux, constant_poly, decompose_poly, external_product, monomial, rgsw_encrypt, RgswCiphertext,
 };
 pub use rlwe::{
     ct_add, ct_scalar_mul, decrypt, encrypt, encrypt_raw_poly, keygen, noise_estimate,
-    RlweCiphertext, SecretKey,
+    params_match, RlweCiphertext, SecretKey,
 };
 pub use rng::Rng;
