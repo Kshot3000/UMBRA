@@ -186,6 +186,16 @@ pub fn bootstrapping_keygen<B: NttBackend>(
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> BootstrappingKey {
+    // Whole-secret gate, up front: the plus/minus split below can
+    // only represent ternary coefficients. A coefficient outside
+    // {-1, 0, 1} would be silently re-encoded as its sign, producing
+    // a bootstrapping key for a different secret than the caller's.
+    for &si in &lwe_sk.s {
+        assert!(
+            (-1..=1).contains(&si),
+            "bootstrapping keygen requires a ternary LWE secret, got coefficient {si}"
+        );
+    }
     let mut plus = Vec::with_capacity(lwe_sk.s.len());
     let mut minus = Vec::with_capacity(lwe_sk.s.len());
     for &si in &lwe_sk.s {
@@ -262,6 +272,14 @@ pub fn blind_rotate<B: NttBackend>(
             }
         }
     }
+    // Whole-LUT gate, up front: the accumulator encodes delta * LUT,
+    // which is a one-bit lookup — an entry above 1 encodes a multiple
+    // of delta that is neither table value and would silently read
+    // back as garbage in that window.
+    assert!(
+        lut.iter().all(|&b| b <= 1),
+        "LUT entries must be bits (0 or 1)"
+    );
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
 
     // Accumulator: trivial encryption of delta · LUT, pre-rotated by
@@ -370,6 +388,45 @@ mod tests {
         let lwe_ct = LweCiphertext { a: vec![7, 9], b: 3 };
         let lut = lut_identity(p2.n());
         let _ = blind_rotate(&p2, &backend, &lwe_ct, &bsk1, &lut);
+    }
+    #[test]
+
+    #[should_panic(expected = "ternary")]
+    fn bootstrapping_keygen_rejects_non_ternary_secret() {
+        // The plus/minus split encodes s_i as s_i+ - s_i- with both
+        // parts in {0, 1}: a coefficient of 2 (or -2, 7, ...) has no
+        // such split. Without an up-front gate the split silently
+        // encodes sign(s_i) instead, so the bootstrapping key belongs
+        // to a DIFFERENT secret than the ciphertexts it will rotate.
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0x7E2);
+        let ring_sk = rlwe::keygen(&params, &mut rng);
+        let lwe_sk = LweSecretKey { s: vec![0, 2, -1] };
+        let _ = bootstrapping_keygen(&params, &backend, &ring_sk, &lwe_sk, &gadget, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "LUT entries must be bits")]
+    fn blind_rotate_rejects_non_binary_lut_entry() {
+        // The accumulator is delta * LUT: an entry of 2 encodes
+        // 2*delta = q - 1, which is neither table value — the lookup
+        // silently returns garbage for that window instead of the
+        // caller's table being rejected at the entry point.
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0x107);
+        let ring_sk = rlwe::keygen(&params, &mut rng);
+        let lwe_sk = LweSecretKey { s: vec![0, 1] };
+        let bsk = bootstrapping_keygen(&params, &backend, &ring_sk, &lwe_sk, &gadget, &mut rng);
+        let mut lut = lut_identity(params.n());
+        lut[7] = 2;
+        // Zero switched coefficients: the rotation loop touches no
+        // BSK entry, so only an up-front LUT gate can catch this.
+        let lwe_ct = LweCiphertext { a: vec![0, 0], b: 0 };
+        let _ = blind_rotate(&params, &backend, &lwe_ct, &bsk, &lut);
     }
 
     #[test]
