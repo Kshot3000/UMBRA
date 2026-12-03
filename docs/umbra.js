@@ -46,7 +46,7 @@
 
   /* Benchmark lab. All values are a frozen evidence snapshot, not online telemetry. */
   let current = 'auction';
-  const selection = {auction:3, fhe:2, ntt:2, batch:5, streams:1};
+  const selection = {auction:3, fhe:2, ntt:2, batch:5, streams:1, ep:2};
   const tabs = $$('.bench-tabs [role="tab"]');
   const content = $('#bench-content'); const detail = $('#bench-detail');
   function table(headers, rows, label) {
@@ -101,9 +101,15 @@
     detail.innerHTML = `<div id="record-detail" aria-live="polite">${record(row.label, [[row.ops.toFixed(3),'GPU ops/s'],[row.msop.toFixed(2)+' ms','Per-op mean'],[fmt(row.peak)+' MiB','Peak VRAM'],[row.util+'%','GPU util max']])}</div><p class="selected-detail-text">Selected row vs paired CPU (${cpu.ops} ops/s, single thread): ${(row.ops/cpu.ops).toFixed(2)}× throughput.</p><details class="table-details"><summary>View full recorded stream sweep</summary>${table(['Configuration','Batch','Streams','GPU ops/s','ms/op','Peak VRAM (MiB)','GPU util max'],exp.rows.map(r=>[r.label,r.batch,r.streams,r.ops.toFixed(3),r.msop.toFixed(4),fmt(r.peak),r.util+'%']),'Batched PBS stream sweep measurements')}${table(['CPU batch','CPU ops/s','CPU ms/op'],exp.cpuRows.map(r=>[r.batch,r.ops.toFixed(3),r.msop.toFixed(4)]),'CPU comparison rows')}<p class="details-extra">The 16-stream resident key footprint was 8,767 MiB; the whole sweep peaked at 9,476 MiB (38.6% of the card). Key decompressed exactly once in 2.583 s.</p></details>`;
     $('#bench-note').textContent = exp.note;
   }
+  function chartEp() {
+    const exp = experiments.ep; const i = selection.ep; const row = exp.rows[i];
+    content.innerHTML = `<div class="chart-area"><p class="mono muted">UMBRA GPU · RGSW EXTERNAL PRODUCT</p><h3>The PBS building block, on our own kernel</h3><p class="chart-sub">Single RTX 3090 (alien). Gated bit-for-bit against the CPU external product before any timing. Select a shape for the measured record.</p>${comparisonPlot(exp,[{key:'rate',cls:'gpu',label:'External products/s',format:v=>fmt(v)}],7000,i,'GPU external products per second by shape')}</div>`+insight('BATCHED · 512','6,488','EP/s','One key, 512 ciphertexts','Batching against one shared RGSW key cut the per-product cost from 723 µs to 154 µs. The kernel floor is ~10 µs — the rest is host-side preparation and transfer, which is exactly what the resident EP API (U4R) removes next.',exp.source,'Read U4 evidence (Step 3)');
+    detail.innerHTML = `<div id="record-detail" aria-live="polite">${record(row.label, [[row.us.toFixed(2)+' µs','Per external product'],[fmt(row.rate),'External products/s']])}</div><p class="selected-detail-text">Correctness gate: GPU result identical to the CPU external product, bit-for-bit (μ=1, μ=X⁷, batched element 0). One RGSW key is 49,152 device bytes.</p><details class="table-details"><summary>View full recorded external-product data</summary>${table(['Shape','µs per external product','External products/s'],exp.rows.map(r=>[r.label,r.us.toFixed(2),fmt(r.rate)]),'GPU external product measurements')}<p class="details-extra">Derived estimate, labelled as such in the evidence: at 154.14 µs/EP, the prototype's 1,024-product blind rotation derives to ~158 ms per bootstrap vs the CPU prototype's measured ~1.4 s (~9×). A measured end-to-end GPU bootstrap is U4R's job — this estimate is not presented as a measurement.</p></details>`;
+    $('#bench-note').textContent = exp.note;
+  }
   function renderBench(preserveDetails = false) {
     const previousOpen = preserveDetails && $('.table-details', detail)?.open;
-    if (current === 'auction') chartAuction(); else if (current === 'fhe') chartFhe(); else if (current === 'ntt') chartNtt(); else if (current === 'streams') chartStreams(); else chartBatch();
+    if (current === 'auction') chartAuction(); else if (current === 'fhe') chartFhe(); else if (current === 'ntt') chartNtt(); else if (current === 'streams') chartStreams(); else if (current === 'ep') chartEp(); else chartBatch();
     if (previousOpen) $('.table-details', detail).open = true;
   }
   function chooseTab(name, focus = false) {
