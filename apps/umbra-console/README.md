@@ -1,12 +1,12 @@
 # UMBRA Eclipse Console — review 5/5
 
-Available screens: compute, evidence, jobs, network, overview, posture, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
+Available screens: compute, evidence, jobs, network, overview, posture, setup, tally. This is the complete five-layer review stack; hardware acceptance remains required.
 
 # UMBRA Eclipse Console · Windows desktop
 
 **Compute in the dark.** Operator GUI for the UMBRA research coprocessor. Credit: kshot.
 
-**Review baseline:** UMBRA main `a152aa5` (2026-12-03). Not a production security claim or a deployed Preview worker. Review with Muse on alien before merging or calling the native application verified.
+**Review baseline:** UMBRA main `a152aa5` (2026-12-03). Not a production security claim or a networked Preview worker. Review with Muse on alien before merging or calling the native application verified.
 
 ## Windows launch
 
@@ -41,7 +41,7 @@ Reference: https://learn.microsoft.com/en-us/microsoft-edge/webview2/get-started
 ## Screens and semantics
 
 - **Status:** actual NVIDIA telemetry (VRAM, utilization, temperature, watts, driver, host), the selected GPU UUID and the forced CUDA correctness probe result, not an inferred CUDA badge. Worker state is a local one-shot process, not a persistent service.
-- **Tally:** LOCAL runs the actual `umbra-tally-demo` fixture; runner requires exit 0, expected 397 line, and completion marker. PREVIEW is clearly write-locked pending the deployment adapter.
+- **Tally:** LOCAL runs the actual `umbra-tally-demo` fixture; runner requires exit 0, expected 397 line, and completion marker. PREVIEW is clearly write-locked pending the desktop adapter.
 - **Compute lab:** allowlisted Cargo workspace tests, native NTT and resident PBS, and standalone TFHE-rs latency/auction runs. Every requested GPU run first executes a forced bit-for-bit CUDA multiplication for that GPU; fail closed on an unavailable device. Timing output belongs to the selected execution host. CPU tests are explicit. Some upstream CUDA tests can internally skip without a device; a passed preflight is not a claim every possible GPU path was tested.
 - **Job board:** no fabricated Preview jobs, receipts or transaction IDs. Start/stop the local fixture within the console; networked worker and Preview submit/settle are integration gates.
 - **Security posture:** recorded completion statuses alongside the independent verifier's caveats; all parameter sets teaching-grade. Two-limb modeled target does not mean two-limb encryption or a system-wide security level.
@@ -49,11 +49,13 @@ Reference: https://learn.microsoft.com/en-us/microsoft-edge/webview2/get-started
 
 ## Preview integration for Muse
 
+Midnight Preview contract e500cb4ddd09a40711e1418af94452ef16d63a949a749727dc885deb12aed291; deployed at block 380588, settled at block 380617 with five committed inputs. The runner decrypted the settled output to exactly 397; independent verification (PR #40) checked the chain lifecycle, digests and the same contribution sum. The settle attestation is an attestation, not a proof. This console remains read-only until its own adapter is verified. Evidence: [deployment](https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/u6-preview.md) and [independent verification](https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/u6-preview-verification.md).
+
 This GUI uses official Preview RPC read-only (system_chain, chain_getHeader, chain_getFinalizedHead) and checks chain identity. It does not query the indexer yet. Read-only chain health is not proof of deployment. Official endpoints: https://docs.midnight.network/relnotes/network.
 
-Once a verified deployment exists, implement a separately reviewed service (contract source/ABI hash, chain identity + deployed address pinned, wallet-controlled signing, actual commit/settle receipt and finality, bounded synthetic values, matching canonical digest on both sides). Wire adapters to the locked PREVIEW/Jobs UI only after those gates. No Mainnet path. Never send Rust placeholder 64-bit hashes to the contract as production commitments.
+For the verified Preview deployment, implement a separately reviewed service (contract source/ABI hash, chain identity + deployed address pinned, wallet-controlled signing, actual commit/settle receipt and finality, bounded synthetic values, matching canonical digest on both sides). Wire adapters to the locked PREVIEW/Jobs UI only after those gates. No Mainnet path. Never send Rust placeholder 64-bit hashes to the contract as production commitments.
 
-Suggested interface: job ID, network, contract address, source commit, parameter ID/ring degree, state (draft, submitted, committed, computing, settled, finalized, failed), commit/settle tx hash, ciphertext commitment, worker identity, result commitment, attestation with permanent not-a-proof label, error. Use transaction receipts, not synthetic status values. No private key persistence in the GUI. Independent run with Muse and Kyle approval before enabling actual writes.
+Suggested interface: job ID, network, contract address, source commit, parameter ID/ring degree, state (draft, submitted, committed, computing, settled, finalized, failed), commit/settle tx hash, ciphertext commitment, worker identity, result commitment, attestation with permanent not-a-proof label, error. Use transaction receipts, not synthetic status values. No private key persistence in the GUI. Independent run with operator approval before enabling actual writes.
 
 ## Review and QA
 
