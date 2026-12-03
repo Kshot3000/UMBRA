@@ -28,7 +28,7 @@ The independent Node checks cover all local anchors/assets, synthetic auction no
 
 ## Evidence update policy
 
-The site uses the December 3, 2026 evidence snapshot of main at `0621c41e3dc632a36073bd1be8fcb308737e3b98` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
+The site uses the December 3, 2026 evidence snapshot of main at `55108c3585a2a391aae6dbc0f828b4ad9d18c17c` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
 
 - `docs/evidence/pr3-acceptance.md`: single-RTX 3090 Silent Gavel worker sweep, best CPU baseline, and input staging result (do not mix LLM-resident and quiet-host sets).
 - `docs/evidence/hermes-u2.md`: standalone TFHE-rs latency measurements (§4) and the U2B batched-throughput stream sweep (§5.1, shown as the "PBS streams" view). Note the different CPU/GPU runtime settings.
