@@ -10,10 +10,11 @@
 //! Gavel tally demo (`umbra-node`'s `umbra-tally-demo` binary).
 //!
 //! HONEST LIMITS:
-//! * There is **no Compact contract in this repository yet**, and Compact
-//!   has no FHE ciphertext types — which is exactly why this design is
-//!   hash-only on-chain (see below). The Compact contract is the explicit
-//!   remainder of the Phase 4 prototype (see `docs/evidence/u6.md`).
+//! * The Compact side is `contracts/umbra-tally.compact` — a hash-only
+//!   job board that compiles with the Compact toolchain (see
+//!   `docs/evidence/u6.md`) but is **not deployed to any network**, and
+//!   Compact has no FHE ciphertext types — which is exactly why this
+//!   design is hash-only on-chain (see below).
 //! * [`ciphertext_commitment`] uses `std`'s `DefaultHasher` (SipHash).
 //!   It is a **placeholder for wiring and tests, NOT a cryptographic
 //!   commitment and NOT a ZK proof**. A real deployment needs a proper
