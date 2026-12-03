@@ -32,9 +32,9 @@ The site uses the December 2, 2026 evidence snapshot of main at `ddfe23f3a2c54ae
 
 - `docs/evidence/pr3-acceptance.md`: single-RTX 3090 Silent Gavel worker sweep, best CPU baseline, and input staging result (do not mix LLM-resident and quiet-host sets).
 - `docs/evidence/hermes-u2.md`: standalone TFHE-rs latency measurements (§4) and the U2B batched-throughput stream sweep (§5.1, shown as the "PBS streams" view). Note the different CPU/GPU runtime settings.
-- `docs/evidence/claude-u3.md`: custom fused NTT kernel and per-call timing, displayed separately.
-- `docs/evidence/claude-u3-batch.md`: resident batched kernel throughput (products/s, not latency or PBS performance).
-- `docs/evidence/claude-u4.md`: implemented CPU key switching and the RGSW external product + CMUX gate (Step 2a), with production hardening still pending.
+- `docs/evidence/u3.md`: custom fused NTT kernel and per-call timing, displayed separately.
+- `docs/evidence/u3-batch.md`: resident batched kernel throughput (products/s, not latency or PBS performance).
+- `docs/evidence/u4.md`: implemented CPU key switching and the RGSW external product + CMUX gate (Step 2a), with production hardening still pending.
 
 The site deliberately does not claim a deployed UMBRA Compact contract, decentralized worker network, or cryptographic security level. Its browser auction example evaluates synthetic integers in cleartext and never sends bids to a service.
 
