@@ -367,6 +367,49 @@ impl GadgetParams {
     }
 }
 
+/// The gadget is the one value every decomposition — and every key
+/// built from one — trusts, and its fields are public, so a struct
+/// literal can bypass `GadgetParams::new` entirely. Judge it at the
+/// choke points instead (`gadget_decompose`, `key_switch_keygen`,
+/// `rgsw_encrypt`), the same treatment the foundation types give their
+/// modulus:
+/// - base = 0 made `gadget_decompose` die with a bare `%`-by-zero
+///   arithmetic panic that named no precondition, while the key
+///   generators silently built powers [1, 0, 0, ...] and encrypted the
+///   wrong values into live key material;
+/// - base = 1 made every power 1, so a KSK / RGSW key encrypted the
+///   secret coefficient at *every* level — silently wrong keys;
+/// - levels = 0 produced empty decompositions and empty key rows, so
+///   `key_switch` returned the trivial ciphertext (0, b) untouched.
+/// Where the caller knows the modulus, coverage is judged too:
+/// B^levels < q drops high digits by construction, so decomposition
+/// cannot be exact for the values that actually flow through it.
+pub(crate) fn check_gadget(gadget: &GadgetParams) {
+    assert!(
+        gadget.base >= 2,
+        "gadget base must be at least 2, got {}",
+        gadget.base
+    );
+    assert!(
+        gadget.levels >= 1,
+        "gadget levels must be at least 1, got {}",
+        gadget.levels
+    );
+}
+
+pub(crate) fn check_gadget_covers(gadget: &GadgetParams, q: u64) {
+    check_gadget(gadget);
+    let mut cover = 1u128;
+    for _ in 0..gadget.levels {
+        cover *= gadget.base as u128;
+    }
+    assert!(
+        cover >= q as u128,
+        "gadget B^levels must cover q for exact decomposition: B = {}, levels = {}, q = {q}",
+        gadget.base, gadget.levels
+    );
+}
+
 /// Base-B decomposition of a field element: returns `levels` digits
 /// d_0..d_{l-1}, each < B, with sum_j d_j * B^j == x (exactly, since
 /// x < q <= B^levels).
@@ -379,6 +422,7 @@ impl GadgetParams {
 /// `decompose_poly`) flows through. Failing loudly here beats silently
 /// dropping the high digits and corrupting the ciphertext downstream.
 pub fn gadget_decompose(x: u64, gadget: &GadgetParams) -> Vec<u64> {
+    check_gadget(gadget);
     let mut digits = Vec::with_capacity(gadget.levels);
     let mut rest = x;
     for _ in 0..gadget.levels {
@@ -412,6 +456,7 @@ pub fn key_switch_keygen(
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> KeySwitchKey {
+    check_gadget_covers(gadget, target_params.q);
     let q = target_params.q;
     let mut power = 1u64;
     let mut powers = Vec::with_capacity(gadget.levels);
@@ -638,6 +683,73 @@ mod tests {
         // and corrupt every key-switch / external product using them.
         let gadget = GadgetParams { base: 2, levels: 4 };
         let _ = gadget_decompose(100, &gadget);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget base must be at least 2")]
+    fn gadget_decompose_rejects_zero_base() {
+        // Previously an incidental `%`-by-zero arithmetic panic that
+        // named no precondition — even for x = 0, whose decomposition
+        // is trivially all zeros.
+        let gadget = GadgetParams { base: 0, levels: 3 };
+        let _ = gadget_decompose(0, &gadget);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget base must be at least 2")]
+    fn gadget_decompose_rejects_unit_base() {
+        // Base 1 never reduces the running value, so the exactness
+        // assert fired with a misleading message for x > 0 and the
+        // digit contract (< B) was meaningless.
+        let gadget = GadgetParams { base: 1, levels: 3 };
+        let _ = gadget_decompose(5, &gadget);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget levels must be at least 1")]
+    fn gadget_decompose_rejects_zero_levels() {
+        // Previously x = 0 silently returned an empty digit vector and
+        // key consumers recombined nothing at all.
+        let gadget = GadgetParams {
+            base: 1024,
+            levels: 0,
+        };
+        let _ = gadget_decompose(0, &gadget);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget base must be at least 2")]
+    fn key_switch_keygen_rejects_unit_base() {
+        // Previously silent: every gadget power was 1, so the KSK
+        // encrypted the secret coefficient at every level and the
+        // switch reconstructed garbage with no error anywhere.
+        let (params, sk, mut rng) = setup();
+        let gadget = GadgetParams { base: 1, levels: 3 };
+        let _ = key_switch_keygen(&sk, &params, &sk, &gadget, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget B^levels must cover q")]
+    fn key_switch_keygen_rejects_non_covering_gadget() {
+        // GadgetParams::new checks coverage against q, but the fields
+        // are public: a struct-literal gadget with 2^4 = 16 « q built a
+        // full KSK whose decomposition dropped every high digit.
+        let (params, sk, mut rng) = setup();
+        let gadget = GadgetParams { base: 2, levels: 4 };
+        let _ = key_switch_keygen(&sk, &params, &sk, &gadget, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget levels must be at least 1")]
+    fn key_switch_keygen_rejects_zero_levels() {
+        // Previously silent: empty powers produced a KSK with empty
+        // rows, and key_switch returned the trivial ciphertext (0, b).
+        let (params, sk, mut rng) = setup();
+        let gadget = GadgetParams {
+            base: 1024,
+            levels: 0,
+        };
+        let _ = key_switch_keygen(&sk, &params, &sk, &gadget, &mut rng);
     }
 
     /// Source (extraction dimension 1024) -> target (512) switch setup.
