@@ -72,8 +72,9 @@ pub fn rgsw_encrypt<B: NttBackend>(
 
 /// Coefficient-wise gadget decomposition of a polynomial: returns
 /// `levels` digit polynomials with coefficients < B that recombine to
-/// the input exactly.
-fn decompose_poly(x: &Poly, gadget: &GadgetParams) -> Vec<Poly> {
+/// the input exactly. Public for accelerator backends (umbra-cuda's
+/// GPU external product decomposes host-side, exactly as here).
+pub fn decompose_poly(x: &Poly, gadget: &GadgetParams) -> Vec<Poly> {
     let q = x.q();
     let mut levels: Vec<Vec<u64>> = vec![Vec::with_capacity(x.len()); gadget.levels];
     for &c in x.iter() {

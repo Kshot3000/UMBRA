@@ -34,7 +34,9 @@ pub use lwe::{
 pub use ntt::CpuNtt;
 pub use params::{BinaryPacker, CiphertextPacker, LatticeParams, NttBackend, RlweParams};
 pub use poly::Poly;
-pub use rgsw::{cmux, constant_poly, external_product, monomial, rgsw_encrypt, RgswCiphertext};
+pub use rgsw::{
+    cmux, constant_poly, decompose_poly, external_product, monomial, rgsw_encrypt, RgswCiphertext,
+};
 pub use rlwe::{
     ct_add, ct_scalar_mul, decrypt, encrypt, encrypt_raw_poly, keygen, noise_estimate,
     RlweCiphertext, SecretKey,

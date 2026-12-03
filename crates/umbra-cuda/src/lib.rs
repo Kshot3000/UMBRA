@@ -388,6 +388,78 @@ pub fn cuda_batch_us(
     }
 }
 
+/// GPU external product (U4 step 3): the full RGSW external product of
+/// `umbra_core::rgsw::external_product`, computed with ONE batched
+/// kernel call. The input ciphertext's two polynomials are gadget-
+/// decomposed host-side (the exact integer decomposition the CPU path
+/// uses); the 4*l products (l = gadget levels; each RGSW row component
+/// times its digit polynomial) go to the device as a single batch;
+/// accumulation and the final P - Q subtraction are host-side poly
+/// adds. The arithmetic is exact modular arithmetic end to end, so
+/// the result must equal the CPU external product BIT-FOR-BIT — that
+/// equality is the correctness gate, checked in this crate's tests
+/// and in the `ep_bench` example before any timing is believed.
+///
+/// Key-traffic accounting (reported by the bench): one RGSW carries
+/// 2*l rows x 2 components = 12 polynomials = 12 * N * 4 bytes on
+/// device (49,152 B at N = 1024). In this per-call shape the rows are
+/// uploaded with every product; the batched-throughput shape
+/// (`gpu_external_product_batch`) amortises one key across many
+/// ciphertexts, which is the coprocessor's real workload.
+#[cfg(feature = "cuda")]
+pub fn gpu_external_product(
+    params: &umbra_core::params::RlweParams,
+    ct: &umbra_core::RlweCiphertext,
+    rgsw: &umbra_core::RgswCiphertext,
+) -> Result<umbra_core::RlweCiphertext, CudaError> {
+    let products = gpu_external_product_batch(params, std::slice::from_ref(ct), rgsw)?;
+    Ok(products.into_iter().next().unwrap())
+}
+
+/// Batched GPU external products against ONE shared RGSW (the
+/// coprocessor shape: many ciphertexts, one key). All 4*l*E products
+/// (E = ciphertext count) go to the device in a single batched call.
+#[cfg(feature = "cuda")]
+pub fn gpu_external_product_batch(
+    params: &umbra_core::params::RlweParams,
+    cts: &[umbra_core::RlweCiphertext],
+    rgsw: &umbra_core::RgswCiphertext,
+) -> Result<Vec<umbra_core::RlweCiphertext>, CudaError> {
+    use umbra_core::params::LatticeParams;
+    let levels = rgsw.rows.len();
+    let per_ep = 4 * levels;
+    let mut pairs: Vec<(Poly, Poly)> = Vec::with_capacity(per_ep * cts.len());
+    for ct in cts {
+        let a_digits = umbra_core::decompose_poly(&ct.a, &rgsw.gadget);
+        let b_digits = umbra_core::decompose_poly(&ct.b, &rgsw.gadget);
+        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+            pairs.push((b_digits[j].clone(), w.a.clone()));
+            pairs.push((b_digits[j].clone(), w.b.clone()));
+            pairs.push((a_digits[j].clone(), z.a.clone()));
+            pairs.push((a_digits[j].clone(), z.b.clone()));
+        }
+    }
+    let products = cuda_poly_mul_batch(params, &pairs)?;
+    let n = params.n();
+    let zero = Poly::new(vec![0u64; n], params.q());
+    let mut out = Vec::with_capacity(cts.len());
+    for e in 0..cts.len() {
+        let base = e * per_ep;
+        let (mut pa, mut pb, mut qa, mut qb) = (zero.clone(), zero.clone(), zero.clone(), zero.clone());
+        for j in 0..levels {
+            pa = pa.add(&products[base + 4 * j]);
+            pb = pb.add(&products[base + 4 * j + 1]);
+            qa = qa.add(&products[base + 4 * j + 2]);
+            qb = qb.add(&products[base + 4 * j + 3]);
+        }
+        out.push(umbra_core::RlweCiphertext {
+            a: pa.sub(&qa),
+            b: pb.sub(&qb),
+        });
+    }
+    Ok(out)
+}
+
 /// CUDA backend with an honest CPU fallback. See the module docs.
 #[derive(Debug, Default)]
 pub struct CudaBackend {
