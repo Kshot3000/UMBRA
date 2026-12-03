@@ -37,18 +37,24 @@ export ledger settled: Set<Bytes<32>>;
 // in one job is refused here just as the worker refuses it off-chain.
 export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
                        ringDegree: Uint<32>, paramsId: Uint<64>): [] {
-  assert(!settled.member(job), "Job is already settled");
-  assert(!commitments.member(commitment), "Commitment already posted");
-  if (inputCounts.member(job)) {
-    assert(jobParams.lookup(job) == paramsId, "Job parameter set is fixed by its first commit");
-    assert(jobRingDegrees.lookup(job) == ringDegree, "Job ring degree is fixed by its first commit");
-    inputCounts.insert(job, (inputCounts.lookup(job) + 1) as Uint<8>);
+  // Everything this contract stores is public on-chain data by design,
+  // so every argument is disclosed up front.
+  const j = disclose(job);
+  const c = disclose(commitment);
+  const ring = disclose(ringDegree);
+  const set = disclose(paramsId);
+  assert(!settled.member(j), "Job is already settled");
+  assert(!commitments.member(c), "Commitment already posted");
+  if (inputCounts.member(j)) {
+    assert(jobParams.lookup(j) == set, "Job parameter set is fixed by its first commit");
+    assert(jobRingDegrees.lookup(j) == ring, "Job ring degree is fixed by its first commit");
+    inputCounts.insert(j, (inputCounts.lookup(j) + 1) as Uint<8>);
   } else {
-    jobParams.insert(job, paramsId);
-    jobRingDegrees.insert(job, ringDegree);
-    inputCounts.insert(job, 1 as Uint<8>);
+    jobParams.insert(j, set);
+    jobRingDegrees.insert(j, ring);
+    inputCounts.insert(j, 1 as Uint<8>);
   }
-  commitments.insert(disclose(commitment));
+  commitments.insert(c);
 }
 
 // Settle a job: post the output ciphertext digest and the digest of
@@ -56,9 +62,10 @@ export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
 // settles exactly once.
 export circuit settle(job: Bytes<32>, outputCommitment: Bytes<32>,
                       attestationDigest: Bytes<32>): [] {
-  assert(inputCounts.member(job), "Job has no committed inputs");
-  assert(!settled.member(job), "Job is already settled");
-  outputs.insert(job, disclose(outputCommitment));
-  attestationDigests.insert(job, disclose(attestationDigest));
-  settled.insert(job);
+  const j = disclose(job);
+  assert(inputCounts.member(j), "Job has no committed inputs");
+  assert(!settled.member(j), "Job is already settled");
+  outputs.insert(j, disclose(outputCommitment));
+  attestationDigests.insert(j, disclose(attestationDigest));
+  settled.insert(j);
 }
