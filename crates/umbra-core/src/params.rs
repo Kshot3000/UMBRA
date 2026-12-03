@@ -230,7 +230,15 @@ impl CiphertextPacker for BinaryPacker {
     }
 
     fn unpack(&self, params: &dyn LatticeParams, coeffs: &Poly) -> Vec<u8> {
-        debug_assert_eq!(coeffs.len(), params.n());
+        // Release-active, like pack's own checks above: a Poly of any
+        // length is constructible through the public API, and a debug-only
+        // guard would let a release build silently hand back a truncated
+        // or oversized bit vector as if it were a ring element.
+        assert_eq!(
+            coeffs.len(),
+            params.n(),
+            "unpack expects exactly the ring degree of coefficients"
+        );
         coeffs.iter().map(|&c| c as u8).collect()
     }
 }
@@ -255,6 +263,18 @@ mod tests {
         let packed = BinaryPacker.pack(&p, &msg);
         let out = BinaryPacker.unpack(&p, &packed);
         assert_eq!(&out[..msg.len()], &msg[..]);
+    }
+
+    #[test]
+    #[should_panic(expected = "unpack expects exactly the ring degree")]
+    fn packer_unpack_rejects_wrong_length() {
+        // A Poly of any length is constructible through the public API;
+        // unpack's length contract must hold in release builds too, not
+        // only under debug assertions. (This test only discriminates in
+        // --release: in debug builds the old debug_assert also panicked.)
+        let p = RlweParams::new(1024);
+        let short = Poly::new(vec![0u64; 5], p.q());
+        let _ = BinaryPacker.unpack(&p, &short);
     }
 
     #[test]
