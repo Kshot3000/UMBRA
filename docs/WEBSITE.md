@@ -28,7 +28,7 @@ The independent Node checks cover all local anchors/assets, synthetic auction no
 
 ## Evidence update policy
 
-The site uses the December 3, 2026 evidence snapshot of main at `7093589cfe0460c4c96631db0b088bf0dc0f8dc2` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
+The site uses the December 3, 2026 evidence snapshot of main at `0621c41e3dc632a36073bd1be8fcb308737e3b98` (refreshed under Kyle's living-snapshot rule: every newly accepted evidence run on main triggers a data refresh PR like this one). Keep the evidence links and snapshot label current when updating `lab-data.js`:
 
 - `docs/evidence/pr3-acceptance.md`: single-RTX 3090 Silent Gavel worker sweep, best CPU baseline, and input staging result (do not mix LLM-resident and quiet-host sets).
 - `docs/evidence/hermes-u2.md`: standalone TFHE-rs latency measurements (§4) and the U2B batched-throughput stream sweep (§5.1, shown as the "PBS streams" view). Note the different CPU/GPU runtime settings.
@@ -38,6 +38,7 @@ The site uses the December 3, 2026 evidence snapshot of main at `7093589cfe0460c
 - `docs/evidence/u5.md`: Phase 3 steps 1–3 — versioned parameter sets, RNS limbs, and the lattice-estimator runs (classical and quantum cost models). The two-limb set clears a 128-bit target under both models only at N=4096; no set is described as production security.
 - `docs/evidence/u6.md`: Phase 4 bridge prototype — commit → compute → settle worker flow and the addition-only Silent Gavel tally demo, plus the hash-only Compact job-board contract (compiled with compact 0.5.3, not deployed). No benchmark dataset comes from U6: the tally is CPU addition and claims no GPU figure, so `lab-data.js` rows are unchanged by this refresh.
 - `docs/evidence/product-completion.md`: the finished-prototype gate — demo re-run end to end on alien (tally 397, exact), full suite green on the exact tree (51 workspace / 52 CUDA-feature), and the phase-gate review against the lattice threat model. No new benchmark figures: `lab-data.js` rows are unchanged by this refresh; only this snapshot pin moved.
+- `docs/evidence/dual-gpu.md`: DUAL-1 — Silent Gavel on both RTX 3090s concurrently (shown as the "Dual GPU" view): solo baselines per card and dual 4+4 / 8+8 pairs, all rates on one shared Unix-window clock, best pair 2.955 auctions/s, 4-pair mean 2.499/s, GPU 0 fade across repeats reported. The same doc files the historical dual-card NTT batch logs (2,410,901 products/s combined at N=1024 batch 512) — different units, deliberately not a lab row in the auctions/s view.
 
 The site deliberately does not claim a deployed UMBRA Compact contract, decentralized worker network, or cryptographic security level. Its browser auction example evaluates synthetic integers in cleartext and never sends bids to a service.
 
