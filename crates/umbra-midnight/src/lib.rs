@@ -22,6 +22,8 @@
 //!   contract and indexer actually use) chosen in Phase 4.
 //! * Nothing here talks to a chain, an indexer, or a proof server.
 
+pub mod replay;
+
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use umbra_core::RlweCiphertext;
