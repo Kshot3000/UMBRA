@@ -84,6 +84,39 @@ impl ParamSet {
         }
     }
 
+    /// The id the *current fields* hash to, recomputed from scratch.
+    /// `new` stores exactly this value in `id`; anything else found in
+    /// the field means the set was built by struct literal (the fields
+    /// are public, as with `GadgetParams` and `RlweCiphertext`) or was
+    /// mutated after construction.
+    pub fn computed_id(&self) -> u64 {
+        Self::content_id(
+            self.version,
+            &self.limbs,
+            self.primitive_root,
+            f64::from_bits(self.sigma_bits),
+        )
+    }
+
+    /// Fail loudly if the stored `id` is not the content address of
+    /// the fields it travels with. A stored id is a claim, not a proof:
+    /// every gate that keys on it (the cross-set read gate
+    /// `params_match`, the RNS configuration id, the tally/midnight
+    /// surfaces) is only as sound as this check, so it runs at the
+    /// choke points — `RlweParams::set_id`, `RlweParams::with_set`,
+    /// `RlweParams::validate` — in every build mode. Failing here beats
+    /// a forged or stale id silently passing a ciphertext off as
+    /// belonging to a set it was never made under.
+    pub fn assert_id_current(&self) {
+        assert_eq!(
+            self.id,
+            self.computed_id(),
+            "parameter set id does not match its contents: a stored content \
+             id is never trusted — ParamSet::new is the only construction \
+             that mints one"
+        );
+    }
+
     /// Version 1: the Phase 1 values, unchanged.
     pub fn v1() -> Self {
         Self::new(1, vec![RlweParams::Q], RlweParams::PRIMITIVE_ROOT, 3.2)
@@ -149,6 +182,11 @@ impl RlweParams {
             "Phase 1 supports N in {{1024, 2048, 4096}}, got {n}"
         );
         assert_eq!(set.limbs.len(), 1, "RlweParams takes a single-limb set");
+        // Reject a forged/stale id at construction, not at first use:
+        // the fields below are derived from the set, so a set whose id
+        // does not address them would poison every ciphertext minted
+        // under the params built here.
+        set.assert_id_current();
         let p = Self {
             n,
             q: set.limbs[0],
@@ -161,13 +199,46 @@ impl RlweParams {
     }
 
     /// The content-addressed id of this instance's parameter set.
+    ///
+    /// This is the one choke point every id consumer flows through —
+    /// `params_match` (the cross-set read gate), the encrypt paths
+    /// that stamp `RlweCiphertext::params_id`, `RnsParams::new`
+    /// hashing limb ids into the configuration id, and the
+    /// node/midnight surfaces — so the stored id is re-verified
+    /// against the set's contents here, never handed out on trust.
+    /// Same pattern as `gadget_decompose`'s exactness assert.
     pub fn set_id(&self) -> u64 {
+        self.set.assert_id_current();
         self.set.id
     }
 
     /// Fail fast if the parameters cannot support a negacyclic NTT:
-    /// we need a primitive 2N-th root of unity modulo q.
+    /// we need a primitive 2N-th root of unity modulo q. Also fails if
+    /// the instance's fields have desynced from the parameter set it
+    /// claims to belong to — `RlweParams` fields are public and two
+    /// backends rebuild instances by struct literal (CpuNtt, the CUDA
+    /// prep path), bypassing `with_set`'s derivations, so coherence
+    /// with the carried set is a checked invariant, not an assumption.
     pub fn validate(&self) {
+        self.set.assert_id_current();
+        assert_eq!(
+            self.set.limbs.len(),
+            1,
+            "RlweParams carries a single-limb set"
+        );
+        assert_eq!(
+            self.q, self.set.limbs[0],
+            "modulus desynced from parameter set"
+        );
+        assert_eq!(
+            self.primitive_root, self.set.primitive_root,
+            "primitive root desynced from parameter set"
+        );
+        assert_eq!(
+            self.sigma.to_bits(),
+            self.set.sigma_bits,
+            "sigma desynced from parameter set"
+        );
         assert!(self.n.is_power_of_two());
         assert_eq!((self.q - 1) % (2 * self.n as u64), 0, "2N must divide q-1");
         let psi = crate::ntt::negacyclic_twist_root(self);
@@ -275,6 +346,79 @@ mod tests {
         let p = RlweParams::new(1024);
         let short = Poly::new(vec![0u64; 5], p.q());
         let _ = BinaryPacker.unpack(&p, &short);
+    }
+
+    #[test]
+    fn registered_set_ids_verify_against_contents() {
+        // The honest path: every constructor-minted set's stored id is
+        // exactly the content address of its fields.
+        for set in [ParamSet::v1(), ParamSet::v2(), ParamSet::for_modulus(RlweParams::Q2)] {
+            assert_eq!(set.computed_id(), set.id);
+            set.assert_id_current();
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "parameter set id does not match its contents")]
+    fn forged_set_id_rejected_by_with_set() {
+        // Public fields: relabelling v1's contents with v2's id is one
+        // assignment. Before this gate, with_set derived q/root/sigma
+        // from the v1 fields while set_id() reported v2 — a ciphertext
+        // minted under the result would have passed params_match
+        // against genuine v2 params and been silently mis-decoded.
+        let mut forged = ParamSet::v1();
+        forged.id = ParamSet::v2().id;
+        let _ = RlweParams::with_set(1024, forged);
+    }
+
+    #[test]
+    #[should_panic(expected = "parameter set id does not match its contents")]
+    fn forged_set_id_rejected_at_set_id() {
+        // A struct-literal RlweParams (the shape both backends rebuild)
+        // carrying a relabelled set: the choke-point check in set_id()
+        // must fire even though with_set never ran.
+        let mut forged = ParamSet::v1();
+        forged.id ^= 1;
+        let p = RlweParams {
+            n: 1024,
+            q: RlweParams::Q,
+            primitive_root: RlweParams::PRIMITIVE_ROOT,
+            sigma: 3.2,
+            set: forged,
+        };
+        let _ = p.set_id();
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus desynced from parameter set")]
+    fn desynced_modulus_fails_validate() {
+        // Literal construction pairing the v2 modulus with the v1 set:
+        // validate() must name the desync instead of blessing params
+        // whose set_id() claims v1 while arithmetic runs mod q2.
+        let p = RlweParams {
+            n: 1024,
+            q: RlweParams::Q2,
+            primitive_root: RlweParams::PRIMITIVE_ROOT,
+            sigma: 3.2,
+            set: ParamSet::v1(),
+        };
+        p.validate();
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma desynced from parameter set")]
+    fn desynced_sigma_fails_validate() {
+        // The CpuNtt/CUDA rebuild shape: trait-reported sigma paired
+        // with a registered set. A sigma the set does not carry must
+        // fail validate(), not ride along under the set's id.
+        let p = RlweParams {
+            n: 1024,
+            q: RlweParams::Q,
+            primitive_root: RlweParams::PRIMITIVE_ROOT,
+            sigma: 10.0,
+            set: ParamSet::v1(),
+        };
+        p.validate();
     }
 
     #[test]
