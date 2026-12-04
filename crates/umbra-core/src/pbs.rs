@@ -121,6 +121,27 @@ pub fn ct_monomial_mul(ct: &RlweCiphertext, exp: i64) -> RlweCiphertext {
 /// rotation below never needs the secret, only the switched public
 /// coefficients and the bootstrapping key.
 pub fn modulus_switch_to_2n(ct: &LweCiphertext, q: u64, two_n: u64) -> (Vec<u64>, u64) {
+    // The switch's preconditions are judged here, at the one choke point
+    // both the CPU blind rotation and the CUDA PBS path flow through —
+    // `LweCiphertext`'s fields are public and `q`/`two_n` arrive as raw
+    // integers, so no constructor upstream can be trusted to have
+    // checked them. Ungated, q = 0 or two_n = 0 died with a bare
+    // arithmetic panic naming no precondition, and the rest were silent:
+    // an odd two_n is not 2N for any N, so the "switched" values were
+    // residues modulo the wrong number and blind rotation consumed them
+    // as rotation exponents; two_n = 1 collapsed every coefficient to 0;
+    // q = 1 is the zero ring; and a coefficient >= q is not a residue
+    // mod q — it silently aliased to the switched value of a different
+    // residue (x = q switches exactly like x = 0).
+    assert!(q >= 2, "modulus switch needs a modulus q >= 2, got {q}");
+    assert!(
+        two_n >= 2 && two_n % 2 == 0,
+        "modulus switch target must be 2N (even, >= 2), got {two_n}"
+    );
+    assert!(
+        ct.b < q && ct.a.iter().all(|&x| x < q),
+        "modulus switch input must be residues mod q ({q})"
+    );
     let sw = |x: u64| -> u64 {
         ((x as u128 * two_n as u128 + (q / 2) as u128) / q as u128) as u64 % two_n
     };
@@ -383,6 +404,69 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn switch_ct(a: Vec<u64>, b: u64) -> LweCiphertext {
+        LweCiphertext { a, b }
+    }
+
+    #[test]
+    fn modulus_switch_rounds_exactly() {
+        // round(x * 2N / q) mod 2N, halves away from the wrap: 99 at
+        // q = 100, 2N = 8 rounds to 8, which is 0 mod 8.
+        let (a, b) = modulus_switch_to_2n(&switch_ct(vec![0, 25, 50, 99], 50), 100, 8);
+        assert_eq!(a, vec![0, 2, 4, 0]);
+        assert_eq!(b, 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch needs a modulus q >= 2")]
+    fn modulus_switch_rejects_zero_modulus() {
+        // Was a bare "attempt to divide by zero" naming no precondition.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![1], 1), 0, 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch needs a modulus q >= 2")]
+    fn modulus_switch_rejects_unit_modulus() {
+        // q = 1 is the zero ring; this completed silently before the gate.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![0], 0), 1, 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch target must be 2N")]
+    fn modulus_switch_rejects_zero_target() {
+        // Was a bare "remainder with a divisor of zero" panic.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![1], 1), 100, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch target must be 2N")]
+    fn modulus_switch_rejects_odd_target() {
+        // An odd target is not 2N for any N; the switch silently returned
+        // residues modulo the wrong number, consumed downstream as
+        // blind-rotation exponents.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![50, 99], 25), 100, 7);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch target must be 2N")]
+    fn modulus_switch_rejects_unit_target() {
+        // two_n = 1 silently collapsed every coefficient to 0.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![50, 99], 25), 100, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch input must be residues mod q")]
+    fn modulus_switch_rejects_coefficient_at_modulus() {
+        // x = q silently aliased to the switched value of x = 0.
+        let _ = modulus_switch_to_2n(&switch_ct(vec![100], 0), 100, 8);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus switch input must be residues mod q")]
+    fn modulus_switch_rejects_b_above_modulus() {
+        let _ = modulus_switch_to_2n(&switch_ct(vec![0], 250), 100, 8);
     }
 
     #[test]
