@@ -70,7 +70,7 @@ is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
   against the CPU reference; batched and resident external-product
   APIs on top of it.
 
-## Phase 3 — Crypto-Agile Rust Abstraction Layer ✅ (except production samplers)
+## Phase 3 — Crypto-Agile Rust Abstraction Layer ✅ (production samplers landed U5 step 4; encrypt-path wiring is the stated remainder)
 
 - Harden the Phase 1 traits into the real abstraction: CPU reference,
   custom CUDA kernels, and future backends interchangeable per job.
@@ -88,11 +88,14 @@ is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
   `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
   cost model, production sets carry margin over the minimum, and the
   cryptanalysis frontier is reviewed at every phase gate.
-- ❌ Production samplers (CSPRNG + CDT/Knuth–Yao Gaussian) behind the
-  Phase 1 sampler interfaces — **not implemented**; this is the one
-  open Phase 3 item and a stated limit of the finished prototype.
-  Two-limb (RNS-modulus) encryption is likewise not implemented: the
-  RNS layer is representation + exact multiplication.
+- ✅ Production samplers (U5 step 4, evidence `docs/evidence/u5-step4.md`):
+  ChaCha20 CSPRNG over OS entropy (`/dev/urandom` / `BCryptGenRandom`)
+  + integer-only CDT discrete Gaussian, in `sampler.rs`, exposing the
+  Phase 1 sampler surface. **Stated remainder:** the encrypt paths still
+  take the teaching `Rng` — wiring `ProductionRng` into them lands
+  after the defect-queue branches merge. Two-limb (RNS-modulus)
+  encryption is likewise not implemented: the RNS layer is
+  representation + exact multiplication.
 - ✅ Known-answer test vectors shared across every backend (the CPU
   reference is the oracle for every GPU gate).
 

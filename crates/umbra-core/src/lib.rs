@@ -10,11 +10,13 @@
 //! extraction) the blueprint's TFHE side runs on.
 //!
 //! HONEST STATUS: teaching / reference parameters only (see `params`).
-//! No security level is claimed, the PRNG is deterministic and is NOT a
-//! CSPRNG, and there is no bootstrapping, no ciphertext-ciphertext
-//! multiplication, and no GPU code in this crate. See the repository
-//! README and docs/ARCHITECTURE_CRITIQUE.md before believing anything
-//! stronger than "the math in the tests checks out".
+//! No security level is claimed, the PRNG used by the encrypt paths is
+//! deterministic and is NOT a CSPRNG (a production CSPRNG + CDT sampler
+//! exists in `sampler`, U5 step 4, not yet wired into those paths), and
+//! there is no bootstrapping, no ciphertext-ciphertext multiplication,
+//! and no GPU code in this crate. See the repository README and
+//! docs/ARCHITECTURE_CRITIQUE.md before believing anything stronger
+//! than "the math in the tests checks out".
 
 pub mod lwe;
 pub mod modarith;
@@ -26,6 +28,7 @@ pub mod rgsw;
 pub mod rlwe;
 pub mod rng;
 pub mod rns;
+pub mod sampler;
 
 pub use lwe::{
     extract_lwe_sample, gadget_decompose, key_switch, key_switch_keygen, lwe_add, lwe_decrypt,
@@ -46,3 +49,4 @@ pub use rlwe::{
     params_match, RlweCiphertext, SecretKey,
 };
 pub use rng::Rng;
+pub use sampler::{CdtGaussian, ChaCha20Rng, ProductionRng, RandomSource, SamplerError};
