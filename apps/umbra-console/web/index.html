@@ -16,6 +16,7 @@
     <button class="nav" data-view="network"><i>◇</i><span>Midnight Preview</span></button>
     <button class="nav" data-view="jobs"><i>▣</i><span>Job board</span></button>
     <button class="nav" data-view="evidence"><i>▤</i><span>Evidence vault</span></button>
+    <button class="nav" data-view="posture"><i>⬡</i><span>Security posture</span></button>
     <button class="nav" data-view="setup"><i>⚙</i><span>Setup &amp; safety</span></button>
   </nav>
   <div class="spacer"></div>
@@ -88,6 +89,20 @@
     </tbody></table></div></div>
   <article class="panel"><span class="micro">PARAMETER RESEARCH</span><h3>Estimator scope</h3><p class="muted">Classical and quantum modeled attack costs match recorded logs. The two-limb N=4096 model clears the 128-bit target under both models; encryption over the two-limb modulus is not implemented. All implemented parameters remain teaching-grade.</p><a href="https://github.com/Kshot3000/UMBRA/blob/a152aa5/docs/evidence/u5.md" target="_blank" rel="noreferrer">Review U5 evidence ↗</a></article>
   <article class="panel"><h3>Session run history</h3><div id="history"><p class="muted">No runs recorded this session.</p></div><button id="export-log" class="secondary">Download session evidence (.json)</button></article>
+</section>
+<section id="posture" class="view">
+  <div class="page-intro"><div><span class="micro">SECURITY MODEL / AUDIT BOUNDARY</span><h2>Trust must be earned<span>.</span></h2><p>Recorded completion-gate status and independent verifier qualifications are shown separately.</p></div><span class="tag amber-text">TEACHING PARAMETERS ONLY</span></div>
+  <article class="panel"><h3>Protection commitments</h3><div class="posture-grid">
+  <div class="posture-row"><h4>01 · Crypto-agility</h4><span class="tag">Recorded MET</span> <span class="tag amber-text">Sol: partial</span><p>Parameter-identity and compatibility remediation pending.</p></div>
+  <div class="posture-row"><h4>02 · Estimator gate</h4><span class="tag green-text">MET · scoped</span><p>Classical and quantum modeled instances only.</p></div>
+  <div class="posture-row"><h4>03 · Security margin</h4><span class="tag green-text">MET by non-claim</span><p>No production-intended encryption set.</p></div>
+  <div class="posture-row"><h4>04 · Small-noise caution</h4><span class="tag">Recorded MET</span> <span class="tag amber-text">Sol: review</span><p>Relative noise and dual-attack rationale pending.</p></div>
+  <div class="posture-row"><h4>05 · Threshold decryption</h4><span class="tag amber-text">NOT IMPLEMENTED</span><p>No threshold or distributed key protocol.</p></div>
+  <div class="posture-row"><h4>06 · Hash commitments ≥256-bit</h4><span class="tag amber-text">NOT MET IN THE PROTOTYPE</span><p>Rust digest is a placeholder; the deployed Preview runner posts SHA-256 digests, but Compact accepts caller-supplied digests and the prototype commitment gate is not met.</p></div>
+  <div class="posture-row"><h4>07 · Ciphertext migration</h4><span class="tag amber-text">NOT IMPLEMENTED</span><p>No key rotation or ciphertext expiry path.</p></div>
+  <div class="posture-row"><h4>08 · Standing watch</h4><span class="tag">Recorded MET</span> <span class="tag amber-text">Sol: limited</span><p>Broader literature review pending evidence.</p></div>
+  </div><p><a href="https://github.com/Kshot3000/UMBRA/blob/a152aa5/docs/LATTICE_THREAT_MODEL.md" target="_blank" rel="noreferrer">Threat model ↗</a> · <a href="https://github.com/Kshot3000/UMBRA/blob/a152aa5/docs/evidence/product-completion.md" target="_blank" rel="noreferrer">Recorded gate ↗</a></p></article>
+  <article class="panel"><div class="panel-head"><div><h3>Classical / quantum estimator</h3><p class="muted">Log₂ estimated attack operations, not security certifications.</p></div><span class="tag">U5</span></div><div class="table-wrap"><table><thead><tr><th>Set</th><th>N=1024</th><th>N=2048</th><th>N=4096</th></tr></thead><tbody><tr><td>v1</td><td>114.2 / 105.1</td><td>235.3 / 217.6</td><td>504.8 / 465.0</td></tr><tr><td>v2</td><td>114.8 / 105.7</td><td>236.4 / 218.8</td><td>507.5 / 467.2</td></tr><tr><td>Two-limb</td><td>58.2 / 53.2</td><td>113.8 / 105.0</td><td>240.6 / 222.1</td></tr></tbody></table></div><p class="muted">The two-limb configuration clears a 128-bit target under both models only at N=4096; two-limb encryption is not implemented. Separate n=512 LWE/PBS layer not assessed by this table. Teaching parameters only.</p><a target="_blank" rel="noreferrer" href="https://github.com/Kshot3000/UMBRA/blob/a152aa5/docs/evidence/u5.md">U5 recorded assessment ↗</a></article>
 </section>
 <section id="setup" class="view">
   <div class="page-intro"><div><span class="micro">LOCAL FIRST / SAFETY</span><h2>Operator setup<span>.</span></h2><p>Use the console on your own workstation. Run from an UMBRA checkout with the supported Rust and CUDA toolchains installed.</p></div></div>
