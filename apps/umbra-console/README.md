@@ -1,6 +1,6 @@
-# UMBRA Eclipse Console — review 3/5
+# UMBRA Eclipse Console — review 4/5
 
-Available screens: compute, evidence, network, overview, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
+Available screens: compute, evidence, jobs, network, overview, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
 
 # UMBRA Eclipse Console · Windows desktop
 
@@ -48,6 +48,8 @@ Reference: https://learn.microsoft.com/en-us/microsoft-edge/webview2/get-started
 - **Evidence:** historical accepted measurements only, with pinned links. Session evidence JSON includes host, source commit, tracked-change flag, selected device UUID, output and run history. Bounded 900-line / 2 MiB text tail per job; retain full logs separately on hardware for acceptance. Log line text is never inserted as HTML.
 
 ## Preview integration for Muse
+
+Midnight Preview contract e500cb4ddd09a40711e1418af94452ef16d63a949a749727dc885deb12aed291; deployed at block 380588, settled at block 380617 with five committed inputs. The runner decrypted the settled output to exactly 397; independent verification (PR #40) checked the chain lifecycle, digests and the same contribution sum. The settle attestation is an attestation, not a proof. This console remains read-only until its own adapter is verified. Evidence: [deployment](https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/u6-preview.md) and [independent verification](https://github.com/Kshot3000/UMBRA/blob/main/docs/evidence/u6-preview-verification.md).
 
 This GUI uses official Preview RPC read-only (system_chain, chain_getHeader, chain_getFinalizedHead) and checks chain identity. It does not query the indexer yet. Read-only chain health is not proof of deployment. Official endpoints: https://docs.midnight.network/relnotes/network.
 
