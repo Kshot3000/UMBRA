@@ -65,6 +65,8 @@ pub enum ReplayError {
     },
     OutputMismatch,
     OutputCommitmentMismatch,
+    ManifestDigestMismatch,
+    ReplaySessionFailed,
 }
 
 impl fmt::Display for ReplayError {
@@ -97,6 +99,11 @@ impl fmt::Display for ReplayError {
             }
             Self::OutputMismatch => write!(f, "output is not the exact ciphertext sum"),
             Self::OutputCommitmentMismatch => write!(f, "output commitment does not match"),
+            Self::ManifestDigestMismatch => write!(
+                f,
+                "manifest digest differs from the independently supplied expected digest"
+            ),
+            Self::ReplaySessionFailed => write!(f, "replay session previously failed"),
         }
     }
 }
@@ -208,12 +215,29 @@ impl CanonicalCiphertext {
                 supplied: bytes.len(),
             });
         }
-        let coeffs: Vec<u64> = bytes
-            .chunks_exact(8)
-            .map(|chunk| u64::from_le_bytes(chunk.try_into().expect("eight-byte chunk")))
-            .collect();
-        let (a, b) = coeffs.split_at(profile.degree());
-        Self::new(profile, a, b)
+        // Decode directly into the two final buffers. Reject noncanonical
+        // coefficients rather than normalizing or making a third full copy.
+        fn decode_poly(
+            bytes: &[u8],
+            q: u64,
+            polynomial: &'static str,
+        ) -> Result<Vec<u64>, ReplayError> {
+            let mut coeffs = Vec::with_capacity(bytes.len() / 8);
+            for (index, chunk) in bytes.chunks_exact(8).enumerate() {
+                let coeff = u64::from_le_bytes(chunk.try_into().expect("eight-byte chunk"));
+                if coeff >= q {
+                    return Err(ReplayError::NonCanonicalResidue { polynomial, index });
+                }
+                coeffs.push(coeff);
+            }
+            Ok(coeffs)
+        }
+        let (a, b) = bytes.split_at(profile.degree() * 8);
+        Ok(Self {
+            profile,
+            a: decode_poly(a, profile.modulus(), "a")?,
+            b: decode_poly(b, profile.modulus(), "b")?,
+        })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -225,8 +249,16 @@ impl CanonicalCiphertext {
     }
 
     fn update_hash(&self, h: &mut Sha256) {
-        for c in self.a.iter().chain(&self.b) {
-            h.update(c.to_le_bytes());
+        // Batch SHA-256 updates while preserving the exact little-endian
+        // byte stream (no unsafe native-endian casts).
+        let mut buf = [0u8; 1024];
+        for poly in [&self.a, &self.b] {
+            for chunk in poly.chunks(buf.len() / 8) {
+                for (c, slot) in chunk.iter().zip(buf.chunks_exact_mut(8)) {
+                    slot.copy_from_slice(&c.to_le_bytes());
+                }
+                h.update(&buf[..chunk.len() * 8]);
+            }
         }
     }
 
@@ -400,9 +432,35 @@ impl FrozenTally {
         )
     }
 
-    /// Validate the entire ordered input set before doing any arithmetic.
-    /// Reject identical ciphertext bodies within one tally: independently
-    /// randomized equal plaintexts are allowed, replayed ciphertexts are not.
+    /// Start an independent streaming replay. The caller MUST supply a
+    /// manifest digest obtained from a trusted source independent of the
+    /// bundle producer; this checks equality but cannot authenticate that source.
+    /// A mismatch refuses the session before processing any inputs.
+    pub fn begin_anchored_replay(
+        &self,
+        expected_manifest_digest: Digest,
+    ) -> Result<ReplaySession<'_>, ReplayError> {
+        if self.manifest_digest != expected_manifest_digest {
+            return Err(ReplayError::ManifestDigestMismatch);
+        }
+        Ok(self.new_session())
+    }
+
+    fn new_session(&self) -> ReplaySession<'_> {
+        ReplaySession {
+            job: self,
+            accepted: 0,
+            failed: false,
+            seen: std::collections::HashSet::with_capacity(self.input_count()),
+            a: vec![0; self.profile().degree()],
+            b: vec![0; self.profile().degree()],
+        }
+    }
+
+    /// Convenience API for an already trusted in-memory manifest. For an
+    /// untrusted bundle use begin_anchored_replay with an independent digest.
+    /// The batch API verifies all ordered inputs before arithmetic, as in
+    /// the original API; no sum is exposed until verification completes.
     pub fn replay(
         &self,
         inputs: &[CanonicalCiphertext],
@@ -413,32 +471,15 @@ impl FrozenTally {
                 supplied: inputs.len(),
             });
         }
-        let mut seen = std::collections::HashSet::with_capacity(inputs.len());
-        for (index, ct) in inputs.iter().enumerate() {
-            if self.context.commit_input(index as u32, ct)? != self.commitments[index] {
-                return Err(ReplayError::InputCommitmentMismatch { index });
-            }
-            if !seen.insert(ct.body_digest()) {
-                return Err(ReplayError::DuplicateCiphertext { index });
-            }
+        let mut session = self.new_session();
+        // Preserve the batch API's verify-all-before-arithmetic guarantee.
+        for input in inputs {
+            session.validate_next(input)?;
         }
-
-        // Independent CPU replay: no NTT, key, decryption or GPU needed.
-        // All coefficients < q and both registered q < 2^30, so the
-        // intermediate sum fits u64 even with checked arithmetic enabled.
-        let profile = self.context.profile;
-        let q = profile.modulus();
-        let mut a = vec![0; profile.degree()];
-        let mut b = vec![0; profile.degree()];
-        for ct in inputs {
-            for (acc, &c) in a.iter_mut().zip(&ct.a) {
-                *acc = (*acc + c) % q;
-            }
-            for (acc, &c) in b.iter_mut().zip(&ct.b) {
-                *acc = (*acc + c) % q;
-            }
+        for input in inputs {
+            session.accumulate(input);
         }
-        Ok(CanonicalCiphertext { profile, a, b })
+        session.finish_sum()
     }
 
     /// An output commitment is bound to the frozen manifest and to the
@@ -464,10 +505,19 @@ impl FrozenTally {
         output_digest: Digest,
     ) -> Result<ReplayReceipt, ReplayError> {
         let expected = self.replay(inputs)?;
+        self.verify_output(&expected, output, output_digest)
+    }
+
+    fn verify_output(
+        &self,
+        expected: &CanonicalCiphertext,
+        output: &CanonicalCiphertext,
+        output_digest: Digest,
+    ) -> Result<ReplayReceipt, ReplayError> {
         if output.profile != self.context.profile {
             return Err(ReplayError::ProfileMismatch);
         }
-        if output != &expected {
+        if output != expected {
             return Err(ReplayError::OutputMismatch);
         }
         if self.commit_output(output)? != output_digest {
@@ -476,8 +526,132 @@ impl FrozenTally {
         Ok(ReplayReceipt {
             manifest_digest: self.manifest_digest,
             output_digest,
-            input_count: inputs.len(),
+            input_count: self.input_count(),
             label: REPLAY_LABEL,
         })
+    }
+}
+
+/// Incremental verifier for one frozen manifest. Keeps two degree-N sum
+/// buffers and at most MAX_INPUTS body digests rather than retaining inputs.
+/// Each input is authenticated against its ordered commitment before being
+/// added. An error permanently poisons the session, and no partial result
+/// or success receipt is ever exposed. Dropping the session cancels it.
+#[must_use = "a replay session must finish successfully to obtain a receipt"]
+pub struct ReplaySession<'a> {
+    job: &'a FrozenTally,
+    accepted: usize,
+    failed: bool,
+    seen: std::collections::HashSet<Digest>,
+    a: Vec<u64>,
+    b: Vec<u64>,
+}
+
+impl ReplaySession<'_> {
+    /// Decode and accept one input, or permanently fail the session.
+    pub fn push_bytes(&mut self, bytes: &[u8]) -> Result<usize, ReplayError> {
+        if self.failed {
+            return Err(ReplayError::ReplaySessionFailed);
+        }
+        if self.accepted == self.job.input_count() {
+            self.failed = true;
+            return Err(ReplayError::InputCountMismatch {
+                expected: self.job.input_count(),
+                supplied: self.accepted + 1,
+            });
+        }
+        match CanonicalCiphertext::from_bytes(self.job.profile(), bytes) {
+            Ok(input) => self.push(&input),
+            Err(error) => {
+                self.failed = true;
+                Err(error)
+            }
+        }
+    }
+
+    /// Accept the next ordered input. Success returns the count accepted
+    /// so far (for progress reporting, not proof or settlement).
+    pub fn push(&mut self, input: &CanonicalCiphertext) -> Result<usize, ReplayError> {
+        if self.failed {
+            return Err(ReplayError::ReplaySessionFailed);
+        }
+        let result = self.accept(input);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn accept(&mut self, input: &CanonicalCiphertext) -> Result<usize, ReplayError> {
+        self.validate_next(input)?;
+        self.accumulate(input);
+        Ok(self.accepted)
+    }
+
+    fn validate_next(&mut self, input: &CanonicalCiphertext) -> Result<(), ReplayError> {
+        let index = self.accepted;
+        let expected = self
+            .job
+            .commitments
+            .get(index)
+            .ok_or(ReplayError::InputCountMismatch {
+                expected: self.job.input_count(),
+                supplied: index + 1,
+            })?;
+        if self.job.context.commit_input(index as u32, input)? != *expected {
+            return Err(ReplayError::InputCommitmentMismatch { index });
+        }
+        if !self.seen.insert(input.body_digest()) {
+            return Err(ReplayError::DuplicateCiphertext { index });
+        }
+        self.accepted += 1;
+        Ok(())
+    }
+
+    fn accumulate(&mut self, input: &CanonicalCiphertext) {
+        // Accumulate without per-input modular division. The closed registry
+        // has q < 2^30 and count <= 255, so all sums fit below 2^38.
+        // Only complete, verified sums are ever reduced or exposed.
+        for (acc, &c) in self.a.iter_mut().zip(&input.a) {
+            *acc += c;
+        }
+        for (acc, &c) in self.b.iter_mut().zip(&input.b) {
+            *acc += c;
+        }
+    }
+
+    fn finish_sum(mut self) -> Result<CanonicalCiphertext, ReplayError> {
+        if self.failed {
+            return Err(ReplayError::ReplaySessionFailed);
+        }
+        if self.accepted != self.job.input_count() {
+            return Err(ReplayError::InputCountMismatch {
+                expected: self.job.input_count(),
+                supplied: self.accepted,
+            });
+        }
+        let profile = self.job.profile();
+        let q = profile.modulus();
+        for acc in self.a.iter_mut().chain(self.b.iter_mut()) {
+            *acc %= q;
+        }
+        Ok(CanonicalCiphertext {
+            profile,
+            a: self.a,
+            b: self.b,
+        })
+    }
+
+    /// Consume the session, verifying the full input count, exact sum and
+    /// proposed output hash. An incomplete or previously failed session
+    /// cannot produce a receipt. This remains an offline arithmetic check.
+    pub fn verify(
+        self,
+        output: &CanonicalCiphertext,
+        output_digest: Digest,
+    ) -> Result<ReplayReceipt, ReplayError> {
+        let job = self.job;
+        let expected = self.finish_sum()?;
+        job.verify_output(&expected, output, output_digest)
     }
 }

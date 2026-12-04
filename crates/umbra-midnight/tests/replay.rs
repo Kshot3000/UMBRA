@@ -373,3 +373,186 @@ fn portable_manifest_is_strict_and_digest_stable() {
         job.manifest_digest()
     );
 }
+
+#[test]
+fn anchored_stream_matches_batch_and_progress() {
+    let p = profile(2, 2048);
+    let inputs = [
+        ciphertext(p, p.modulus() - 1, 7),
+        ciphertext(p, 2, 9),
+        ciphertext(p, 3, 11),
+    ];
+    let job = freeze(context(p), &inputs);
+    assert!(matches!(
+        job.begin_anchored_replay([0; 32]),
+        Err(ReplayError::ManifestDigestMismatch)
+    ));
+    let expected = job.replay(&inputs).unwrap();
+    let digest = job.commit_output(&expected).unwrap();
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    assert_eq!(session.push_bytes(&inputs[0].to_bytes()).unwrap(), 1);
+    assert_eq!(session.push(&inputs[1]).unwrap(), 2);
+    assert_eq!(session.push_bytes(&inputs[2].to_bytes()).unwrap(), 3);
+    assert_eq!(
+        session.verify(&expected, digest),
+        job.verify_settlement(&inputs, &expected, digest)
+    );
+}
+
+#[test]
+fn stream_cannot_finish_incomplete_or_resume_after_bad_input() {
+    let p = profile(1, 1024);
+    let inputs = [ciphertext(p, 10, 11), ciphertext(p, 12, 13)];
+    let job = freeze(context(p), &inputs);
+    let output = job.replay(&inputs).unwrap();
+    let digest = job.commit_output(&output).unwrap();
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    session.push(&inputs[0]).unwrap();
+    assert_eq!(
+        session.verify(&output, digest),
+        Err(ReplayError::InputCountMismatch {
+            expected: 2,
+            supplied: 1
+        })
+    );
+
+    // A valid retry must not resurrect a failed session.
+    for wrong in [ciphertext(p, 12, 14), ciphertext(profile(2, 1024), 12, 13)] {
+        let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+        session.push(&inputs[0]).unwrap();
+        assert!(session.push(&wrong).is_err());
+        assert_eq!(
+            session.push(&inputs[1]),
+            Err(ReplayError::ReplaySessionFailed)
+        );
+        assert_eq!(
+            session.verify(&output, digest),
+            Err(ReplayError::ReplaySessionFailed)
+        );
+    }
+}
+
+#[test]
+fn malformed_wire_input_and_excess_input_poison_stream() {
+    let p = profile(1, 1024);
+    let input = ciphertext(p, 4, 5);
+    let job = freeze(context(p), std::slice::from_ref(&input));
+    let digest = job.commit_output(&input).unwrap();
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    let mut bytes = input.to_bytes();
+    bytes.pop();
+    assert!(matches!(
+        session.push_bytes(&bytes),
+        Err(ReplayError::InvalidLength { .. })
+    ));
+    assert_eq!(session.push(&input), Err(ReplayError::ReplaySessionFailed));
+    assert_eq!(
+        session.verify(&input, digest),
+        Err(ReplayError::ReplaySessionFailed)
+    );
+
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    session.push(&input).unwrap();
+    assert_eq!(
+        session.push(&input),
+        Err(ReplayError::InputCountMismatch {
+            expected: 1,
+            supplied: 2
+        })
+    );
+    assert_eq!(
+        session.verify(&input, digest),
+        Err(ReplayError::ReplaySessionFailed)
+    );
+
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    session.push(&input).unwrap();
+    assert_eq!(
+        session.push_bytes(&[]),
+        Err(ReplayError::InputCountMismatch {
+            expected: 1,
+            supplied: 2
+        })
+    );
+    assert_eq!(
+        session.verify(&input, digest),
+        Err(ReplayError::ReplaySessionFailed)
+    );
+
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    let mut bytes = input.to_bytes();
+    let last = bytes.len() - 8;
+    bytes[last..].copy_from_slice(&p.modulus().to_le_bytes());
+    assert_eq!(
+        session.push_bytes(&bytes),
+        Err(ReplayError::NonCanonicalResidue {
+            polynomial: "b",
+            index: p.degree() - 1
+        })
+    );
+    assert_eq!(
+        session.verify(&input, digest),
+        Err(ReplayError::ReplaySessionFailed)
+    );
+}
+
+#[test]
+fn streaming_rejects_duplicate_and_forged_output() {
+    let p = profile(1, 1024);
+    let inputs = [ciphertext(p, 1, 2), ciphertext(p, 3, 4)];
+    let job = freeze(context(p), &inputs);
+    let wrong = ciphertext(p, 4, 7);
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    for input in &inputs {
+        session.push(input).unwrap();
+    }
+    assert_eq!(
+        session.verify(&wrong, job.commit_output(&wrong).unwrap()),
+        Err(ReplayError::OutputMismatch)
+    );
+    let dup = [inputs[0].clone(), inputs[0].clone()];
+    let job = freeze(context(p), &dup);
+    let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+    session.push(&dup[0]).unwrap();
+    assert_eq!(
+        session.push(&dup[1]),
+        Err(ReplayError::DuplicateCiphertext { index: 1 })
+    );
+    assert_eq!(
+        session.verify(&wrong, [0; 32]),
+        Err(ReplayError::ReplaySessionFailed)
+    );
+}
+
+#[test]
+fn maximum_stream_all_coefficients_near_modulus() {
+    // The largest supported job exercises the delayed-modulo accumulator's
+    // upper bound, not just a single populated coefficient.
+    for version in [1, 2] {
+        let p = profile(version, 4096);
+        let q = p.modulus();
+        let ctx = context(p);
+        let make_input = |i: usize| {
+            let a = vec![q - 1; p.degree()];
+            let mut b = a.clone();
+            b[0] = q - 1 - i as u64;
+            CanonicalCiphertext::new(p, &a, &b).unwrap()
+        };
+        let commitments = (0..MAX_INPUTS)
+            .map(|i| ctx.commit_input(i as u32, &make_input(i)).unwrap())
+            .collect();
+        let job = FrozenTally::new(ctx, commitments).unwrap();
+        let mut session = job.begin_anchored_replay(job.manifest_digest()).unwrap();
+        for i in 0..MAX_INPUTS {
+            assert_eq!(session.push(&make_input(i)).unwrap(), i + 1);
+        }
+        let a = vec![q - MAX_INPUTS as u64; p.degree()];
+        let mut b = a.clone();
+        b[0] = q - (MAX_INPUTS as u64 * (MAX_INPUTS as u64 + 1) / 2);
+        let expected = CanonicalCiphertext::new(p, &a, &b).unwrap();
+        let receipt = session
+            .verify(&expected, job.commit_output(&expected).unwrap())
+            .unwrap();
+        assert_eq!(receipt.input_count, MAX_INPUTS);
+    }
+}

@@ -1,7 +1,11 @@
 //! Read-only verifier for an offline replay bundle. No network, secret key,
 //! wallet, or proof server. The expected manifest digest MUST come from an
 //! independent trusted source, not the same untrusted bundle producer.
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
 use umbra_midnight::replay::{CanonicalCiphertext, Digest, FrozenTally, MAX_MANIFEST_BYTES};
 
 fn parse_digest(s: &str) -> Result<Digest, Box<dyn std::error::Error>> {
@@ -16,8 +20,23 @@ fn parse_digest(s: &str) -> Result<Digest, Box<dyn std::error::Error>> {
 }
 
 fn read_bounded(path: &Path, max: usize) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    // Replay bundles should contain ordinary files, not links, devices,
+    // directories, or FIFOs. Check before open so a stable FIFO cannot hang
+    // the verifier. This is not a filesystem sandbox against concurrent
+    // malicious path replacement.
+    let info = fs::symlink_metadata(path)?;
+    if !info.is_file() {
+        return Err(format!("{} is not a regular file", path.display()).into());
+    }
     let file = File::open(path)?;
-    let mut bytes = Vec::new();
+    let info = file.metadata()?;
+    if !info.is_file() {
+        return Err(format!("{} is not a regular file", path.display()).into());
+    }
+    if info.len() > max as u64 {
+        return Err(format!("{} exceeds maximum length {}", path.display(), max).into());
+    }
+    let mut bytes = Vec::with_capacity(info.len() as usize);
     file.take((max + 1) as u64).read_to_end(&mut bytes)?;
     if bytes.len() > max {
         return Err(format!("{} exceeds maximum length {}", path.display(), max).into());
@@ -40,25 +59,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &dir.join("manifest.bin"),
         MAX_MANIFEST_BYTES,
     )?)?;
-    if job.manifest_digest() != expected {
-        return Err(
-            "manifest digest differs from the independently supplied expected digest".into(),
-        );
-    }
+    let mut session = job
+        .begin_anchored_replay(expected)
+        .map_err(|e| e.to_string())?;
     let p = job.profile();
-    let mut inputs = Vec::with_capacity(job.input_count());
     for i in 0..job.input_count() {
         let data = read_bounded(
             &dir.join(format!("input-{i:03}.bin")),
             p.ciphertext_byte_len(),
         )?;
-        inputs.push(CanonicalCiphertext::from_bytes(p, &data)?);
+        session.push_bytes(&data)?;
     }
     let output = CanonicalCiphertext::from_bytes(
         p,
         &read_bounded(&dir.join("output.bin"), p.ciphertext_byte_len())?,
     )?;
-    let receipt = job.verify_settlement(&inputs, &output, proposed)?;
+    let receipt = session.verify(&output, proposed)?;
     println!(
         "PASS: {} committed inputs; exact ciphertext addition verified on CPU",
         receipt.input_count

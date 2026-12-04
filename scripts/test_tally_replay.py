@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end tests of the offline demo/export and independent replay CLI."""
 import hashlib
+import os
 import re
 import struct
 import shutil
@@ -15,7 +16,7 @@ def run(example, *args, ok=True):
     proc = subprocess.run(
         ["cargo", "run", "--locked", "--release", "-q", "-p", "umbra-midnight",
          "--example", example, "--", *map(str, args)],
-        cwd=ROOT, capture_output=True, text=True,
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
     )
     if (proc.returncode == 0) != ok:
         raise AssertionError(f"unexpected exit {proc.returncode}: {proc.stdout}\n{proc.stderr}")
@@ -115,10 +116,42 @@ def main():
         assert "manifest digest differs" in run("tally_verify", altered, root, output, ok=False)
         print("PASS rejects substituted job context")
 
+        # The digest gate runs before even attempting to read missing inputs.
+        assert "manifest digest differs" in run("tally_verify", Path(temp) / "missing", "00"*32, output, ok=False)
+        print("PASS refuses unanchored manifest before accessing missing input")
+
+        altered = Path(temp) / "directory"
+        shutil.copytree(fixture, altered)
+        path = altered / "input-000.bin"
+        path.unlink()
+        path.mkdir()
+        assert "not a regular file" in run("tally_verify", altered, root, output, ok=False)
+        print("PASS rejects a directory in place of a ciphertext")
+
+        extra = 0
+        if os.name == "posix":
+            altered = Path(temp) / "symlink"
+            shutil.copytree(fixture, altered)
+            path = altered / "input-000.bin"
+            path.unlink()
+            path.symlink_to(fixture / "input-000.bin")
+            assert "not a regular file" in run("tally_verify", altered, root, output, ok=False)
+            print("PASS rejects symlinked ciphertext")
+            extra += 1
+            if hasattr(os, "mkfifo"):
+                altered = Path(temp) / "fifo"
+                shutil.copytree(fixture, altered)
+                path = altered / "input-000.bin"
+                path.unlink()
+                os.mkfifo(path)
+                assert "not a regular file" in run("tally_verify", altered, root, output, ok=False)
+                print("PASS refuses FIFO before opening it")
+                extra += 1
+
         run("tally_replay", fixture, ok=False)
         assert "PASS: 5 committed inputs" in run("tally_verify", fixture, root, output)
         print("PASS refuses overwrite; original remains valid")
-    print("9 CLI scenarios passed")
+    print(f"{11 + extra} CLI scenarios passed")
 
 
 if __name__ == "__main__":

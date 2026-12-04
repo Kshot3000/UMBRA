@@ -159,3 +159,97 @@ workspace gate on the designated machine if applicable. Compare the
 fixture result and digests, refuse all negative scenarios, and check
 that the legacy U6 manifest uses its original digest format. No
 deployment, network transaction, credential, or real bid is needed.
+
+## Streaming verifier revision
+
+Parent PR head: `cdec1f925f634efb9142ec76c4f2d3500548b083` (original
+offline replay implementation). No wire version, digest domain, legacy
+bridge, Preview contract or public website change. New independent
+verifier entry point:
+
+- `FrozenTally::begin_anchored_replay(expected_manifest_digest)`
+  checks the independently supplied digest before accepting any inputs.
+  It cannot authenticate the source of that digest.
+- `ReplaySession::push_bytes` or `push` accepts only the next ordered
+  input; returns the number accepted for progress reporting. The CLI
+  now loads one input at a time. Invalid encoding, wrong profile or
+  commitment, duplicate or extra input permanently fails that session.
+  Dropping a session cancels it; no partial sum or successful receipt is
+  exposed. The final `verify` consumes the session and requires the
+  full input count, exact sum, and output digest.
+- Streaming arithmetic happens privately after each individual input
+  is validated. The existing in-memory batch API still checks all inputs
+  before any sum arithmetic. Neither path implements an on-chain proof.
+- Memory: the stream retains two degree-N u64 accumulator buffers and
+  at most 255 body digests, plus the manifest and currently decoded
+  input; unlike the old CLI it does not keep all ciphertexts. At N=4096,
+  255 ciphertext bodies alone occupy 16,711,680 bytes (arithmetic,
+  excluding allocations/metadata). Decoder copies are reduced.
+- With q less than 2^30 and at most 255 inputs, every unreduced coefficient
+  sum is below 2^38, safely within u64. The verifier reduces the complete
+  sum once per coefficient instead of performing one modulo per input.
+  SHA-256 updates use bounded little-endian blocks, preserving the exact
+  wire byte stream.
+- The CLI refuses stable nonregular input paths (directories, symlinks,
+  FIFOs), bounds length before and during reads, and does not claim to be
+  a filesystem sandbox against concurrent malicious path replacement.
+
+Final CPU-only verification after this revision (same Rust 1.100.1 Linux
+development environment, not alien):
+
+- `cargo test --workspace --locked --release`: **71 passed, 0 failed**
+  (46 core, 3 non-CUDA CUDA-crate tests, 6 legacy bridge tests, 16 replay
+  tests). New coverage: anchoring, progress, batch/stream equivalence,
+  irrevocable session failure, incomplete/excess input, malformed last
+  coefficient, duplicate and forged output, max-count dense coefficients
+  near q at N=4096 in both profiles.
+- `python3 scripts/test_tally_replay.py`: **13 CLI scenarios passed on
+  Linux** (including POSIX symlink/FIFO checks), all six independent
+  interoperability digests unchanged; original 397 fixture root and
+  output digest unchanged. POSIX-only tests are skipped on Windows.
+- `node scripts/test_website.cjs docs`: PASS.
+- Re-ran the historical `umbra-tally-live` fixture locally: five original
+  input SHA-256 digests, output digest, attestation digest and total 397
+  all match `u6-preview.md`.
+
+### Correctness-gated CPU replay comparison
+
+This is a **local synthetic offline verifier** measurement only, not an
+FHE/PBS/GPU/chain throughput result. Linux x86_64 development environment,
+Rust 1.100.1, two release binaries built on the same machine. The input
+file bundle is generated independently by Python, dense canonical
+coefficients, 255 inputs of N=4096 v1 (no encryption/key generation
+timed). Both binaries had to accept the independently calculated output
+and refuse an incorrect digest before timing. Seven runs per binary,
+alternating order after warmed correctness checks; direct child wall clock
+includes local file I/O and process startup. RSS is Linux wait4-reported
+peak child RSS, including possible launcher/startup floor, not heap size.
+Reproduction:
+
+```sh
+# Build the original PR head in a separate checkout; retain its binary.
+# Then build this revision in release mode and run:
+cargo build --locked --release -p umbra-midnight --example tally_verify
+python3 scripts/bench_tally_replay.py <previous-tally_verify> target/release/examples/tally_verify
+```
+
+Raw captured comparison (final code run):
+
+```text
+host: Linux-6.18.64-x86_64-with-glibc2.41
+baseline: sha256=a24b3153f63e2b3d114789f9704b8e88fa7836b38ff4542ed9cde0fdec56db7a
+candidate: sha256=75b58ea204d096376d8c4b4398da7b01d15b26ea796f8b38b64d43482cc5680a
+fixture: 255 inputs, N=4096, v1, root=26df576bd94a86bc8dbfa29ddcdd97176d0d2dd2e5b986a22057d26bb1454f29, output=7112601ab79147ea8d4a142e50bfd01794968c594957b12f0849db25698eeb82
+correctness gate: both accepted exact sum and refused false digest
+baseline raw (ms, peak RSS KiB): [(39.54461699999001, 17512), (57.14878100002352, 17624), (42.52636100000018, 17624), (51.783987000021625, 17624), (38.831918999960635, 17624), (41.393221000021185, 17624), (38.652022000007946, 17556)]
+baseline median: 41.393 ms, 17624 KiB RSS
+candidate raw (ms, peak RSS KiB): [(26.038669000001846, 13864), (26.946475999977793, 13864), (26.54222800003936, 13864), (26.0551289999853, 13864), (26.96176900002456, 13864), (25.709382999991703, 13864), (26.60770599999296, 13864)]
+candidate median: 26.542 ms, 13864 KiB RSS
+```
+
+Median: 41.393 ms original, 26.542 ms streaming (about 36% shorter
+in this run). Peak RSS as reported above; no extrapolation to other
+machines or workloads. Do not add this to the public benchmark lab
+without independent hardware reproduction and approval. The canonical
+format and teaching-only/not-a-proof scope are unchanged. Independent
+Muse/Hermes acceptance is still required on this new exact PR head.
