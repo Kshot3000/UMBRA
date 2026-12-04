@@ -14,7 +14,7 @@ fn main() {
     let src_sk = lwe_keygen(&src_params, &mut rng);
     let tgt_params = LweParams::new(512);
     let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
-    let ksk = key_switch_keygen(&src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
+    let ksk = key_switch_keygen(&src_params, &src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
 
     let trials = 200;
     let mut fresh: Vec<u64> = Vec::new();

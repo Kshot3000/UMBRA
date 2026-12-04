@@ -478,6 +478,13 @@ pub struct KeySwitchKey {
     /// under (SOL-UMBRA-01): `key_switch` refuses a key whose recorded
     /// target does not match the parameters it is handed.
     pub(crate) target_params_id: u64,
+    /// Identity of the source parameters the input ciphertext must
+    /// carry (REVERIFY-2, SOL-UMBRA-01): `key_switch` reads the input
+    /// coefficients under the source modulus, so a same-dimension
+    /// ciphertext stamped with another set's identity — e.g. one
+    /// extracted from a v2 ring ciphertext — is refused here, before
+    /// any switching arithmetic.
+    pub(crate) source_params_id: u64,
 }
 
 impl KeySwitchKey {
@@ -505,12 +512,18 @@ impl KeySwitchKey {
 /// The source secret's coefficients are ternary (-1/0/1), so each
 /// encrypted value s'_i * B^j is 0 or +-B^j (mod q).
 pub fn key_switch_keygen(
+    source_params: &LweParams,
     source_sk: &LweSecretKey,
     target_params: &LweParams,
     target_sk: &LweSecretKey,
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> KeySwitchKey {
+    assert_eq!(
+        source_sk.s.len(),
+        source_params.n,
+        "source secret dimension != source parameters"
+    );
     let q = target_params.q;
     let mut power = 1u64;
     let mut powers = Vec::with_capacity(gadget.levels);
@@ -537,6 +550,7 @@ pub fn key_switch_keygen(
         n_in: source_sk.s.len(),
         n_out: target_params.n,
         target_params_id: target_params.id(),
+        source_params_id: source_params.id(),
     }
 }
 
@@ -558,6 +572,10 @@ pub fn key_switch(
         ksk.target_params_id,
         target_params.id(),
         "key-switching key was generated for different target parameters"
+    );
+    assert_eq!(
+        ct.params_id, ksk.source_params_id,
+        "ciphertext was not made under the key-switching key's source parameters"
     );
     let mut acc = LweCiphertext {
         a: vec![0u64; ksk.n_out],
@@ -715,7 +733,7 @@ mod tests {
         let src_sk = lwe_keygen(&src_params, &mut rng);
         let tgt_params = LweParams::new(512);
         let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
-        let ksk = key_switch_keygen(&src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
+        let ksk = key_switch_keygen(&src_params, &src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
         (src_params, src_sk, tgt_params, tgt_sk, ksk, rng)
     }
 
@@ -782,6 +800,7 @@ mod tests {
         let probe_ct = rlwe::encrypt(&rlwe_params, &backend, &rlwe_sk, &[0u8; 8], &mut rng);
         let (_, extracted_sk, _) = extract_lwe_sample(&rlwe_params, &rlwe_sk, &probe_ct);
         let ksk = key_switch_keygen(
+            &LweParams::new(rlwe_params.n()),
             &extracted_sk,
             &tgt_params,
             &tgt_sk,

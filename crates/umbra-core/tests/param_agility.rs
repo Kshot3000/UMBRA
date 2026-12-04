@@ -24,7 +24,11 @@
 //! bridge tally. The LWE layer carries and enforces its own identity
 //! (tested below via extraction from a v2 ring ciphertext).
 
-use umbra_core::lwe::{extract_lwe_ciphertext, lwe_decrypt, LweParams};
+use umbra_core::lwe::{
+    extract_lwe_ciphertext, key_switch, key_switch_keygen, lwe_decrypt, lwe_encrypt,
+    lwe_keygen, LweParams,
+};
+use umbra_core::pbs::pbs_keygen;
 use umbra_core::params::LatticeParams;
 use umbra_core::poly::mul_naive_negacyclic;
 use umbra_core::rgsw::{constant_poly, external_product, rgsw_encrypt};
@@ -259,4 +263,86 @@ fn backend_seam_handles_an_unregistered_modulus() {
     assert_eq!(concrete.set().version(), 0);
     assert_ne!(concrete.set_id(), ParamSet::v1().id());
     assert_ne!(concrete.set_id(), ParamSet::v2().id());
+}
+
+// ---------------------------------------------------------------------------
+// REVERIFY-2 (SOL-UMBRA-01): source-identity enforcement at the
+// key-switch and PBS boundaries. The failed head checked only the
+// target identity at the switch, and neither the input identity nor
+// the v1 ring boundary at PBS construction / blind rotation.
+// ---------------------------------------------------------------------------
+
+use umbra_core::lwe::KeySwitchKey;
+
+fn switch_pair() -> (LweParams, KeySwitchKey, LweParams, Rng) {
+    let mut rng = Rng::from_seed(SEED ^ 0x5717_2);
+    let src_params = LweParams::new(1024);
+    let src_sk = lwe_keygen(&src_params, &mut rng);
+    let tgt_params = LweParams::new(512);
+    let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
+    let ksk = key_switch_keygen(
+        &src_params,
+        &src_sk,
+        &tgt_params,
+        &tgt_sk,
+        &GadgetParams::default(),
+        &mut rng,
+    );
+    (src_params, ksk, tgt_params, rng)
+}
+
+#[test]
+#[should_panic(expected = "source parameters")]
+fn key_switch_rejects_v2_extracted_input() {
+    // A sample extracted from a v2 ring ciphertext has the v1
+    // switch's input dimension (1024) but carries the q2 identity;
+    // the switch must refuse it before reading coefficients under
+    // the wrong modulus.
+    let (_src_params, ksk, tgt_params, mut rng) = switch_pair();
+    let p2 = RlweParams::with_set(1024, ParamSet::v2());
+    let sk2 = keygen(&p2, &mut rng);
+    let ct2 = encrypt(&p2, &CpuNtt, &sk2, &[1u8; 8], &mut rng);
+    let extracted = extract_lwe_ciphertext(&ct2);
+    assert_eq!(extracted.a.len(), 1024);
+    let _ = key_switch(&tgt_params, &ksk, &extracted);
+}
+
+#[test]
+#[should_panic(expected = "source parameters")]
+fn key_switch_rejects_restamped_same_shape_input() {
+    // Same dimension, validly encrypted — but the stamp does not
+    // match the key's recorded source identity, so the input is
+    // refused rather than processed. (The stamp is a compatibility
+    // content address, not authentication: this check exists to
+    // catch cross-set misuse, and a mismatched stamp is exactly
+    // what cross-set misuse looks like at this seam.)
+    let (src_params, ksk, tgt_params, mut rng) = switch_pair();
+    let src_sk = lwe_keygen(&src_params, &mut rng);
+    let mut ct = lwe_encrypt(&src_params, &src_sk, 1, &mut rng);
+    ct.params_id ^= 0x5A5A;
+    let _ = key_switch(&tgt_params, &ksk, &ct);
+}
+
+#[test]
+#[should_panic(expected = "v1 parameter set")]
+fn pbs_keygen_rejects_v2_ring_params() {
+    // PBS construction under a v2 ring must be refused outright:
+    // the failed head happily built a v1 target KSK for it.
+    let mut rng = Rng::from_seed(SEED ^ 0x9B5);
+    let p2 = RlweParams::with_set(1024, ParamSet::v2());
+    let ring_sk = keygen(&p2, &mut rng);
+    let in_params = LweParams::new(1024);
+    let in_sk = lwe_keygen(&in_params, &mut rng);
+    let tgt_params = LweParams::new(512);
+    let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
+    let _ = pbs_keygen(
+        &p2,
+        &CpuNtt,
+        &ring_sk,
+        &in_sk,
+        &tgt_params,
+        &tgt_sk,
+        &GadgetParams::default(),
+        &mut rng,
+    );
 }

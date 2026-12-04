@@ -33,6 +33,55 @@ or falls on that re-check.
 | Additional: raw completion/U4R logs | **Outstanding** — see below. |
 | Additional: repo-wide stale-claim audit | **Done.** Sweep covered the retired estimate (only in explicitly-retired contexts), stub claims (the U1 evidence record quotes its own era's demo output and says so — historical record, left intact), key-upload claims, and phase-status wording across README/ROADMAP/website/evidence. |
 
+## REVERIFY-2 round (2026-12-03, second remediation commit)
+
+Sol's REVERIFY-2 failed head `e8d60f0` on SOL-01 (identity
+enforcement incomplete), SOL-03 (one docs claim), SOL-05/SOL-07
+(merge integration against newer main). This round:
+
+- **Rebased onto current main** (`73e0a49`): the Preview deployment
+  copy and site pins from #37/#40/#44 and main's complete DUAL-1
+  record (raw logs, dated driver) are preserved verbatim;
+  `docs/evidence/dual-gpu.md` is main's version, not the PR's
+  earlier incomplete same-named file. The batch-512 rows are the
+  sum of concurrent per-card kernel probe rates (N=1024:
+  1,204,046 + 1,206,855 = 2,410,901 products/s; N=4096:
+  434,808 + 472,411 = 907,219), not a shared-window measured
+  application rate.
+- **SOL-01 (core)**: `KeySwitchKey` now records the expected
+  **source** identity as well as the target; `key_switch_keygen`
+  takes the source `LweParams` explicitly and `key_switch` refuses
+  a ciphertext whose stamp is not exactly that source identity —
+  a v2-extracted sample (same dimension, q2 stamp) is rejected
+  before any switching arithmetic. `blind_rotate` and `pbs_keygen`
+  now enforce the documented v1-only PBS boundary
+  (`params.set_id() == v1`) and `blind_rotate` requires the input
+  sample to carry exactly the identity extraction under those
+  parameters stamps. Negative tests for all three paths are in
+  `crates/umbra-core/tests/param_agility.rs` and the `pbs` test
+  module.
+- **Claim correction**: secret keys (`SecretKey`, `LweSecretKey`)
+  are **not** stamped — an earlier summary said "every key is
+  stamped", which was wrong. What is stamped: ciphertexts (RLWE,
+  LWE, RGSW rows) and RNS polynomials; evaluation keys record the
+  identities they were generated for (KSK: source + target; BSK:
+  via its stamped RGSW rows). The FNV-1a ids are compatibility
+  content addresses, **not** authenticated identity: they catch
+  cross-set misuse, and no surface may claim they resist a
+  deliberately forged stamp.
+- **SOL-03**: `docs/evidence/u5.md` corrected — dual attacks were
+  priced in every row and are often binding at N ≥ 2048, but the
+  v2 N=4096 quantum cheapest row is `bdd` 2^467.2, not
+  `dual_hybrid`.
+- **PBS-streams UI**: the streams detail record no longer says
+  "Per-op mean"; it says "Amortized ms/op" — the figure is
+  reciprocal throughput, not a service-latency measurement.
+
+Still open in this PR after this round (tracked for REVERIFY-3):
+the umbra-cuda batched/resident EP identity binding (SOL-01 part
+2) and the RNS configuration stamping + bridge typed modulus
+error (SOL-01 part 3).
+
 ## Verification record
 
 **Local (this remediation session, Muse VM — CPU-only, NOT the
