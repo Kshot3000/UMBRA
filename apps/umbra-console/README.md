@@ -77,3 +77,51 @@ Muse on alien:
 6. Cross-check security table against U5/threat-model evidence and Sol's remediation findings; preserve distinctions until re-verification. Report findings as review comments, not self-certification.
 
 Do not merge or advertise this as Windows-verified until Muse independently passes the checks.
+
+## Operator cockpit refinement — follow-up to the five-layer stack
+
+This is a separate follow-up above PR #32, without changing its hardware
+acceptance tree. It adds a responsive live-first command center,
+consistent navigation icons and labelled narrow-window navigation,
+an execution status/jump-to-output strip, explicit cached-snapshot
+labels and export metadata, separate live VRAM/utilization meters
+(with unavailable values left unavailable), and log filtering/following.
+The paused/no-motion views remain fully legible. GPU choice is kept
+stable during polling, and the UI refuses a GPU request if its confirmed
+UUID has disappeared or changed. No command/server/native-shell changes,
+new evidence figures, contract writes, or production-security claims.
+
+### Browser QA
+
+Optional developer tests (not application dependencies):
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser_qa.py
+python tests/browser_local_tally.py
+```
+
+Alternatively set UMBRA_QA_CHROMIUM to a compatible Chromium executable.
+The first test uses explicitly synthetic, intercepted API responses and
+never runs a real command or network RPC. The second starts the real
+loopback server against the local workspace and runs the **CPU** tally
+through the browser; Preview RPC is intentionally stubbed offline.
+Requires Cargo for the real local test. Neither test exercises CUDA,
+WebView2, or native Windows hardware.
+
+[Desktop and narrow layout screenshots (synthetic UI fixtures)](tests/screenshots/README.md).
+
+The earlier stack QA paragraph above is historical; Chromium browser
+coverage is now available for this follow-up only. Local observed QA
+on Linux CPU / Chromium 158.0.8127.107 / Playwright
+1.62.0: 5/5 existing Python tests, Python compile and JS syntax clean,
+all eight screen layouts at 1440×960, 1280×800, 1024×768, 760×900,
+390×844 and 320×700 (48 view/size combinations, no page-level horizontal
+overflow). Browser cases passed for routing/focus, reduced and manual
+motion, stable GPU selection, changed-device refusal, synthetic request
+and stop, log controls, stale export and recovery, and Preview locking.
+The real loopback/browser CPU tally verified exactly 397 with the
+not-a-proof attestation. These are local author tests, not acceptance.
+Independent native Windows/alien verification is still required on
+this follow-up's final tree after the existing stack is accepted.
