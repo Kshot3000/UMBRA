@@ -146,6 +146,14 @@ pub enum BridgeError {
     /// refuses it as an error — even for a hand-forged ciphertext
     /// whose stamped identity collides with the other inputs'.
     RingDegreeMismatch { first: usize, other: usize },
+    /// Inputs were built over more than one polynomial modulus.
+    /// Checked explicitly, before any arithmetic (SOL-UMBRA-01): the
+    /// parameter-set id is a caller-supplied stamp, so two inputs can
+    /// share a stamp and a ring degree while carrying polynomials
+    /// over different moduli — such a job used to pass verification
+    /// and then panic inside `Poly::add`'s modulus check. The bridge
+    /// now refuses it as a typed error.
+    ModulusMismatch { first: u64, other: u64 },
     /// `ScalarMul` is defined over exactly one input ciphertext.
     ScalarMulArity { supplied: usize },
 }
@@ -168,6 +176,10 @@ impl std::fmt::Display for BridgeError {
             BridgeError::RingDegreeMismatch { first, other } => write!(
                 f,
                 "inputs span ring degrees {first} and {other}"
+            ),
+            BridgeError::ModulusMismatch { first, other } => write!(
+                f,
+                "inputs span polynomial moduli {first} and {other}"
             ),
             BridgeError::ScalarMulArity { supplied } => {
                 write!(f, "scalar-mul job needs exactly 1 input, got {supplied}")
@@ -233,6 +245,24 @@ pub fn execute_job(
             return Err(BridgeError::ParamsMismatch {
                 first: params_id,
                 other: ct.params_id(),
+            });
+        }
+    }
+    // The stamp is caller-supplied data, so it cannot vouch for the
+    // polynomials' actual modulus: check the moduli the polynomials
+    // themselves carry (SOL-UMBRA-01). A forged-stamp input over a
+    // foreign modulus is refused here as a typed error instead of
+    // reaching `Poly::add`'s modulus assertion during the fold.
+    let modulus = inputs[0].a().q();
+    for ct in inputs {
+        if ct.a().q() != modulus || ct.b().q() != modulus {
+            return Err(BridgeError::ModulusMismatch {
+                first: modulus,
+                other: if ct.a().q() != modulus {
+                    ct.a().q()
+                } else {
+                    ct.b().q()
+                },
             });
         }
     }
@@ -534,6 +564,42 @@ mod tests {
         let err = execute_job(&job, &[honest, forged], "u6-test", "cpu-reference-ntt")
             .expect_err("a forged mixed-degree job must be refused, not panicked on");
         assert!(matches!(err, BridgeError::RingDegreeMismatch { .. }));
+    }
+
+    #[test]
+    fn worker_rejects_forged_modulus_without_panicking() {
+        // SOL-UMBRA-01 (REVERIFY-3): a hand-built ciphertext at the
+        // right degree, stamped with the right parameter identity,
+        // but whose polynomials live over a FOREIGN modulus. Its
+        // commitment is honestly computed over its own bytes, so the
+        // commitment, degree and identity checks all pass — only the
+        // explicit modulus check stands between this job and a panic
+        // inside `Poly::add`. It must return the typed error.
+        use umbra_core::{Poly, RlweCiphertext};
+        let params = RlweParams::new(1024);
+        let mut rng = Rng::from_seed(34);
+        let sk = keygen(&params, &mut rng);
+        let honest = encrypt_tally(&params, &CpuNtt, &sk, 5, &mut rng);
+        let foreign_q = params.q() + 2;
+        let zero_foreign = Poly::new(vec![0u64; 1024], foreign_q);
+        let forged = RlweCiphertext::new(zero_foreign.clone(), zero_foreign, params.identity());
+        let job = ComputeJob {
+            job_id: "gavel-tally-forged-modulus".into(),
+            operation: Operation::Add,
+            input_commitments: vec![
+                ciphertext_commitment(&honest),
+                ciphertext_commitment(&forged),
+            ],
+        };
+        let err = execute_job(&job, &[honest, forged], "u6-test", "cpu-reference-ntt")
+            .expect_err("a forged-modulus job must be refused, not panicked on");
+        assert_eq!(
+            err,
+            BridgeError::ModulusMismatch {
+                first: params.q(),
+                other: foreign_q
+            }
+        );
     }
 
     #[test]

@@ -80,7 +80,61 @@ enforcement incomplete), SOL-03 (one docs claim), SOL-05/SOL-07
 Still open in this PR after this round (tracked for REVERIFY-3):
 the umbra-cuda batched/resident EP identity binding (SOL-01 part
 2) and the RNS configuration stamping + bridge typed modulus
-error (SOL-01 part 3).
+error (SOL-01 part 3). **Both closed in round 3, below.**
+
+## REVERIFY-2 round 3 (2026-12-03, third remediation commit)
+
+- **SOL-01 part 2 — GPU batched/resident EP identity binding.**
+  `ResidentKey` now records the full parameter identity, ring
+  degree and modulus it was created under. Creation
+  (`from_rgsw` / `from_bootstrapping_key`) validates every row of
+  the key material against the presented parameters — full
+  identity, degree, per-polynomial modulus, one shared gadget —
+  and `create` gates the flat-key extent (exactly
+  `rgsw_count · 4 · levels · N` coefficients) before the FFI call
+  that copies it into the handle's device allocation.
+  `external_product_at` re-checks the presented parameters and
+  ciphertext against the handle's bound identity, and the index
+  against the resident count, BEFORE decomposing digits or calling
+  the FFI — a mismatch is the typed `CudaError::IdentityMismatch`,
+  never a device buffer-extent failure. The batched EP
+  (`gpu_external_product_batch`) applies the same binding to the
+  key and every input ciphertext before building its pair list,
+  and `gpu_blind_rotate_resident` checks the handle against the
+  rotation parameters up front. Negative tests (CUDA suite):
+  key material refused at creation under another set and another
+  degree; a live handle refusing wrong-degree parameters,
+  wrong-set parameters, a foreign-set ciphertext and an
+  out-of-range index pre-FFI; the batched EP refusing a mixed-set
+  batch and foreign key material. The creation-refusal tests are
+  host-side and need no device; the handle tests run in the alien
+  CUDA gate.
+- **SOL-01 part 3 — RNS configuration stamping.** `RnsPoly` now
+  carries the id of the configuration it was built under (the
+  round-2 claim that RNS polynomials are stamped is true of the
+  code from this commit). `crt_combine` and `rns_poly_mul` check
+  the carried id against the presented configuration AND each
+  limb's own degree and modulus before touching residues — limb
+  count alone no longer admits a same-count foreign configuration
+  (e.g. the two limbs in opposite order). Negative tests: foreign
+  configuration at combine and at multiply, tampered limb modulus
+  under a matching configuration id.
+- **SOL-01 part 3 — bridge typed modulus error.** `execute_job`
+  now checks the moduli the input polynomials themselves carry,
+  after the degree and stamp checks and before any arithmetic: a
+  forged-stamp input over a foreign modulus returns the new typed
+  `BridgeError::ModulusMismatch` instead of reaching `Poly::add`'s
+  modulus assertion. Negative test: honest commitment, right
+  degree, right stamp, foreign modulus → typed error, no panic.
+- **Local verification (Muse VM, CPU-only — not the alien
+  seat):** `cargo test --workspace` (default features) **81
+  passed / 0 failed** (umbra-core lib 52 incl. 4 new RNS tests,
+  param_agility 16, bridge 10 incl. the new modulus test, eval 3);
+  tally demo OK (397); website test PASS (57 IDs, 84 references).
+  The `cuda` feature was type-checked locally with a stub nvcc
+  (`cargo check -p umbra-cuda --features cuda --tests`, clean, no
+  new warnings) — that is a compile check only; the CUDA suite
+  itself runs in Hermes' alien gate on the exact pushed tree.
 
 ## Verification record
 

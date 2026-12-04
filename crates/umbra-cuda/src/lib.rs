@@ -158,6 +158,12 @@ pub enum CudaError {
     UnsupportedSize,
     /// The FFI call returned a nonzero CUDA status.
     KernelFailed(i32),
+    /// Identity mismatch (SOL-UMBRA-01): the parameters, key material
+    /// or ciphertext handed to a GPU entry point do not all carry the
+    /// one full parameter identity the call (or the resident handle)
+    /// is bound to. Always raised BEFORE any FFI call, so a mismatch
+    /// can never become a device buffer-extent error.
+    IdentityMismatch,
 }
 
 /// Run one negacyclic product on the device, or say exactly why not.
@@ -458,6 +464,15 @@ pub fn gpu_external_product_batch(
     rgsw: &umbra_core::RgswCiphertext,
 ) -> Result<Vec<umbra_core::RlweCiphertext>, CudaError> {
     use umbra_core::params::LatticeParams;
+    // SOL-UMBRA-01 identity binding, BEFORE any FFI call: the key
+    // material and every input ciphertext must carry exactly the
+    // identity of `params` — full identity, ring degree and modulus.
+    // A mismatch here is a typed error, never a device-side extent
+    // failure in the batched kernel.
+    check_rgsw_identity(params, rgsw)?;
+    for ct in cts {
+        check_ct_identity(params, ct)?;
+    }
     let levels = rgsw.rows().len();
     let per_ep = 4 * levels;
     let mut pairs: Vec<(Poly, Poly)> = Vec::with_capacity(per_ep * cts.len());
@@ -493,6 +508,43 @@ pub fn gpu_external_product_batch(
     Ok(out)
 }
 
+/// SOL-UMBRA-01: a ciphertext may enter a GPU entry point only if it
+/// carries exactly `params`' full identity, ring degree and modulus.
+/// Checked host-side before any buffer is built or any FFI call made.
+#[cfg(feature = "cuda")]
+fn check_ct_identity(
+    params: &umbra_core::params::RlweParams,
+    ct: &umbra_core::RlweCiphertext,
+) -> Result<(), CudaError> {
+    use umbra_core::params::LatticeParams;
+    if ct.params_id() != params.identity()
+        || ct.ring_degree() != params.n()
+        || ct.a().q() != params.q()
+        || ct.b().q() != params.q()
+    {
+        return Err(CudaError::IdentityMismatch);
+    }
+    Ok(())
+}
+
+/// SOL-UMBRA-01: every row of an RGSW ciphertext must carry exactly
+/// `params`' identity (see [`check_ct_identity`]), and the row count
+/// must equal the gadget level count it claims.
+#[cfg(feature = "cuda")]
+fn check_rgsw_identity(
+    params: &umbra_core::params::RlweParams,
+    rgsw: &umbra_core::RgswCiphertext,
+) -> Result<(), CudaError> {
+    if rgsw.rows().len() != rgsw.gadget().levels() {
+        return Err(CudaError::IdentityMismatch);
+    }
+    for (z, w) in rgsw.rows() {
+        check_ct_identity(params, z)?;
+        check_ct_identity(params, w)?;
+    }
+    Ok(())
+}
+
 /// U4R — resident external-product workspace.
 ///
 /// The per-call paths above allocate device buffers and upload both
@@ -520,6 +572,15 @@ pub struct ResidentKey {
     levels: usize,
     rgsw_count: usize,
     gadget: umbra_core::GadgetParams,
+    /// Full parameter identity this handle is bound to at creation
+    /// (SOL-UMBRA-01): every later call must present exactly this
+    /// identity, ring degree and modulus, checked host-side BEFORE
+    /// any FFI call — the device handle's buffer extents are fixed
+    /// by these values, so a mismatch admitted past this point would
+    /// be a buffer-extent safety bug, not a typed error.
+    params_id: u64,
+    n: usize,
+    q: u64,
 }
 
 // The handle owns device allocations and is used from one thread at a
@@ -542,6 +603,12 @@ impl ResidentKey {
         let n = params.n();
         if !matches!(n, 1024 | 2048 | 4096) {
             return Err(CudaError::UnsupportedSize);
+        }
+        // Extent gate (SOL-UMBRA-01): the flat key must hold exactly
+        // 4 polys per gadget level per resident RGSW — the extent
+        // the FFI will copy into the handle's device allocation.
+        if levels == 0 || rgsw_count == 0 || flat_key.len() != rgsw_count * 4 * levels * n {
+            return Err(CudaError::IdentityMismatch);
         }
         let zero = Poly::new(vec![0u64; n], params.q());
         let (_, _, scalars, q32, mu) = prep(params, &zero, &zero)?;
@@ -574,6 +641,9 @@ impl ResidentKey {
             levels,
             rgsw_count,
             gadget,
+            params_id: params.identity(),
+            n,
+            q: params.q(),
         })
     }
 
@@ -595,6 +665,10 @@ impl ResidentKey {
         rgsw: &umbra_core::RgswCiphertext,
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
+        // Identity binding at handle creation (SOL-UMBRA-01): the
+        // key material must carry exactly `params`' identity before
+        // a single coefficient is flattened or any FFI call is made.
+        check_rgsw_identity(params, rgsw)?;
         let flat = Self::flatten(&[rgsw], params.n());
         Self::create(params, flat, rgsw.rows().len(), 1, *rgsw.gadget())
     }
@@ -608,6 +682,16 @@ impl ResidentKey {
         bsk: &umbra_core::pbs::BootstrappingKey,
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
+        // Identity binding at handle creation (SOL-UMBRA-01): every
+        // RGSW in the key must carry exactly `params`' identity and
+        // share one gadget/level shape before anything is flattened
+        // or any FFI call is made — the handle's extents assume it.
+        for rgsw in bsk.plus().iter().chain(bsk.minus().iter()) {
+            check_rgsw_identity(params, rgsw)?;
+            if *rgsw.gadget() != *bsk.gadget() {
+                return Err(CudaError::IdentityMismatch);
+            }
+        }
         let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus().len() * 2);
         all.extend(bsk.plus().iter());
         all.extend(bsk.minus().iter());
@@ -619,6 +703,22 @@ impl ResidentKey {
     /// Number of RGSWs held resident.
     pub fn rgsw_count(&self) -> usize {
         self.rgsw_count
+    }
+
+    /// The full parameter identity this handle was bound to at
+    /// creation (SOL-UMBRA-01).
+    pub fn params_id(&self) -> u64 {
+        self.params_id
+    }
+
+    /// Ring degree this handle's device buffers are sized for.
+    pub fn n(&self) -> usize {
+        self.n
+    }
+
+    /// Modulus this handle's device buffers are built for.
+    pub fn q(&self) -> u64 {
+        self.q
     }
 
     /// Cumulative host→device bytes moved by this workspace, counted
@@ -652,6 +752,21 @@ impl ResidentKey {
         ct: &umbra_core::RlweCiphertext,
     ) -> Result<umbra_core::RlweCiphertext, CudaError> {
         use umbra_core::params::LatticeParams;
+        // Identity binding (SOL-UMBRA-01), BEFORE any FFI call: the
+        // presented parameters and ciphertext must be exactly the
+        // identity, degree and modulus this handle was created
+        // under, and the index must name a resident RGSW. The digit
+        // buffer's extent is derived from these values, so admitting
+        // a mismatch would hand the FFI a buffer of the wrong extent
+        // for the handle's stored shape.
+        if index >= self.rgsw_count
+            || params.identity() != self.params_id
+            || params.n() != self.n
+            || params.q() != self.q
+        {
+            return Err(CudaError::IdentityMismatch);
+        }
+        check_ct_identity(params, ct)?;
         let n = params.n();
         // Digit decomposition uses the resident key's own gadget,
         // stored at construction from the source ciphertexts.
@@ -729,6 +844,16 @@ pub fn gpu_blind_rotate_resident(
 ) -> Result<umbra_core::RlweCiphertext, CudaError> {
     use umbra_core::params::LatticeParams;
     use umbra_core::pbs::{ct_monomial_mul, modulus_switch_to_2n};
+    // The resident handle must be bound to exactly these parameters
+    // (SOL-UMBRA-01) — checked before the accumulator is built; the
+    // per-product checks in `external_product_at` would also catch
+    // it, one kernel call later than necessary.
+    if resident.params_id() != params.identity()
+        || resident.n() != params.n()
+        || resident.q() != params.q()
+    {
+        return Err(CudaError::IdentityMismatch);
+    }
     let n = params.n();
     let q = params.q();
     assert_eq!(lut.len(), n, "LUT must cover the ring degree");
@@ -874,6 +999,118 @@ mod tests {
             assert_eq!(resident.h2d_bytes(), (12 + 6) * 1024 * 4);
             assert_eq!(resident.d2h_bytes(), 12 * 1024 * 4);
         }
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn resident_create_rejects_key_under_other_params() {
+        // SOL-UMBRA-01 negative test (REVERIFY-3): key material made
+        // under one parameter identity must be refused at handle
+        // creation under another — same ring degree, different set,
+        // and same set, different degree. The rejection is host-side
+        // and pre-FFI, so this test needs no device: were the check
+        // missing, creation on a GPU machine would succeed outright.
+        let params = RlweParams::new(1024);
+        let gadget = umbra_core::GadgetParams::default();
+        let mut rng = Rng::from_seed(0x501_01);
+        let sk = umbra_core::keygen(&params, &mut rng);
+        let mu = umbra_core::constant_poly(&params, 1);
+        let rgsw = umbra_core::rgsw_encrypt(&params, &CpuNtt, &sk, &mu, &gadget, &mut rng);
+        let other_set = RlweParams::with_set(1024, umbra_core::ParamSet::v2());
+        assert_eq!(
+            ResidentKey::from_rgsw(&other_set, &rgsw).err(),
+            Some(CudaError::IdentityMismatch),
+            "v1 key material under v2 parameters must be refused at creation"
+        );
+        let other_degree = RlweParams::new(2048);
+        assert_eq!(
+            ResidentKey::from_rgsw(&other_degree, &rgsw).err(),
+            Some(CudaError::IdentityMismatch),
+            "N=1024 key material under N=2048 parameters must be refused at creation"
+        );
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn resident_handle_rejects_mismatched_call_pre_ffi() {
+        // SOL-UMBRA-01 negative test (REVERIFY-3): a live handle must
+        // reject — before any FFI call — a call presenting different
+        // parameters (the resident handle N-mismatch case), a
+        // ciphertext from another set, and an out-of-range index.
+        if !cuda_available() {
+            return;
+        }
+        let params = RlweParams::new(1024);
+        let gadget = umbra_core::GadgetParams::default();
+        let mut rng = Rng::from_seed(0x501_02);
+        let sk = umbra_core::keygen(&params, &mut rng);
+        let mu = umbra_core::constant_poly(&params, 1);
+        let rgsw = umbra_core::rgsw_encrypt(&params, &CpuNtt, &sk, &mu, &gadget, &mut rng);
+        let resident = ResidentKey::from_rgsw(&params, &rgsw).expect("resident create");
+        assert_eq!(resident.params_id(), params.identity());
+        assert_eq!(resident.n(), 1024);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = umbra_core::encrypt(&params, &CpuNtt, &sk, &msg, &mut rng);
+        // Wrong degree in the presented parameters.
+        let big = RlweParams::new(2048);
+        assert_eq!(
+            resident.external_product(&big, &ct).err(),
+            Some(CudaError::IdentityMismatch)
+        );
+        // Wrong set in the presented parameters.
+        let other_set = RlweParams::with_set(1024, umbra_core::ParamSet::v2());
+        assert_eq!(
+            resident.external_product(&other_set, &ct).err(),
+            Some(CudaError::IdentityMismatch)
+        );
+        // Ciphertext from another set under the handle's parameters.
+        let sk2 = umbra_core::keygen(&other_set, &mut rng);
+        let ct2 = umbra_core::encrypt(&other_set, &CpuNtt, &sk2, &msg, &mut rng);
+        assert_eq!(
+            resident.external_product(&params, &ct2).err(),
+            Some(CudaError::IdentityMismatch)
+        );
+        // Index naming no resident RGSW.
+        assert_eq!(
+            resident.external_product_at(&params, 1, &ct).err(),
+            Some(CudaError::IdentityMismatch)
+        );
+        // The handle still works for its own identity afterwards.
+        resident
+            .external_product(&params, &ct)
+            .expect("matching call must still run after rejected calls");
+    }
+
+    #[cfg(feature = "cuda")]
+    #[test]
+    fn batched_ep_rejects_mismatched_inputs_pre_ffi() {
+        // SOL-UMBRA-01 negative test (REVERIFY-3): the batched EP
+        // binds identity host-side before the batched kernel call —
+        // a ciphertext from another set in the batch is a typed
+        // error, with or without a device present.
+        let params = RlweParams::new(1024);
+        let gadget = umbra_core::GadgetParams::default();
+        let mut rng = Rng::from_seed(0x501_03);
+        let sk = umbra_core::keygen(&params, &mut rng);
+        let mu = umbra_core::constant_poly(&params, 1);
+        let rgsw = umbra_core::rgsw_encrypt(&params, &CpuNtt, &sk, &mu, &gadget, &mut rng);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = umbra_core::encrypt(&params, &CpuNtt, &sk, &msg, &mut rng);
+        let other_set = RlweParams::with_set(1024, umbra_core::ParamSet::v2());
+        let sk2 = umbra_core::keygen(&other_set, &mut rng);
+        let ct2 = umbra_core::encrypt(&other_set, &CpuNtt, &sk2, &msg, &mut rng);
+        assert_eq!(
+            gpu_external_product_batch(&params, &[ct, ct2], &rgsw).err(),
+            Some(CudaError::IdentityMismatch)
+        );
+        // Key material from the other set against these parameters.
+        let mu2 = umbra_core::constant_poly(&other_set, 1);
+        let rgsw2 = umbra_core::rgsw_encrypt(&other_set, &CpuNtt, &sk2, &mu2, &gadget, &mut rng);
+        let ct3 = umbra_core::encrypt(&params, &CpuNtt, &sk, &msg, &mut rng);
+        assert_eq!(
+            gpu_external_product_batch(&params, &[ct3], &rgsw2).err(),
+            Some(CudaError::IdentityMismatch)
+        );
     }
 
     #[test]

@@ -99,9 +99,17 @@ impl RnsParams {
 }
 
 /// A polynomial in RNS form: one residue polynomial per limb.
+///
+/// Carries the id of the [`RnsParams`] configuration it was built
+/// under (SOL-UMBRA-01): limb COUNT alone does not identify a
+/// configuration — two configurations can share a limb count while
+/// differing in limb moduli or order — so every consumer checks the
+/// carried id against its configuration, plus each limb's own degree
+/// and modulus, before touching the residues.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RnsPoly {
     pub(crate) limbs: Vec<Poly>,
+    pub(crate) config_id: u64,
 }
 
 impl RnsPoly {
@@ -109,11 +117,51 @@ impl RnsPoly {
     pub fn limbs(&self) -> &[Poly] {
         &self.limbs
     }
+
+    /// Id of the configuration this polynomial was built under.
+    pub fn config_id(&self) -> u64 {
+        self.config_id
+    }
+
+    /// SOL-UMBRA-01 gate shared by every consumer: the carried
+    /// configuration id must be exactly `params`' id, and every limb
+    /// must individually match that configuration's per-limb degree
+    /// and modulus. Panics on any mismatch — an RNS polynomial read
+    /// under the wrong configuration is a defect, never a value.
+    fn check_against(&self, params: &RnsParams) {
+        assert_eq!(
+            self.config_id,
+            params.id(),
+            "RNS polynomial was built under a different configuration"
+        );
+        assert_eq!(
+            self.limbs.len(),
+            params.limbs.len(),
+            "RNS polynomial limb count differs from its configuration"
+        );
+        for (j, (limb, lp)) in self.limbs.iter().zip(params.limbs.iter()).enumerate() {
+            assert_eq!(
+                limb.len(),
+                lp.n(),
+                "RNS limb {j} degree differs from its configuration"
+            );
+            assert_eq!(
+                limb.q(),
+                lp.q(),
+                "RNS limb {j} modulus differs from its configuration"
+            );
+        }
+    }
 }
 
 impl RnsPoly {
     /// Split a polynomial into residues modulo each limb.
     pub fn from_poly(params: &RnsParams, p: &Poly) -> Self {
+        assert_eq!(
+            p.len(),
+            params.n(),
+            "polynomial degree differs from the RNS configuration"
+        );
         let limbs = params
             .limbs
             .iter()
@@ -124,12 +172,16 @@ impl RnsPoly {
                 )
             })
             .collect();
-        Self { limbs }
+        Self {
+            limbs,
+            config_id: params.id(),
+        }
     }
 
     /// CRT recombination (iterative Garner, u128 intermediates) to a
     /// single polynomial modulo Q = prod q_i.
     pub fn crt_combine(&self, params: &RnsParams) -> Poly {
+        self.check_against(params);
         let n = params.n();
         let q_combined = params.combined_modulus() as u128;
         let mut out = vec![0u64; n];
@@ -160,15 +212,18 @@ pub fn rns_poly_mul<B: NttBackend>(
     x: &RnsPoly,
     y: &RnsPoly,
 ) -> RnsPoly {
-    assert_eq!(x.limbs.len(), params.limbs.len());
-    assert_eq!(y.limbs.len(), params.limbs.len());
+    x.check_against(params);
+    y.check_against(params);
     let limbs = params
         .limbs
         .iter()
         .enumerate()
         .map(|(j, lp)| backend.poly_mul(lp, &x.limbs[j], &y.limbs[j]))
         .collect();
-    RnsPoly { limbs }
+    RnsPoly {
+        limbs,
+        config_id: params.id(),
+    }
 }
 
 #[cfg(test)]
@@ -249,6 +304,7 @@ mod tests {
                     Poly::new(limb1, params.limbs[0].q()),
                     Poly::new(limb2, params.limbs[1].q()),
                 ],
+                config_id: params.id(),
             };
             let combined = rns.crt_combine(&params);
             assert_eq!(combined[0] % params.limbs[0].q(), r1);
@@ -267,6 +323,60 @@ mod tests {
             assert_eq!(back[i] % q1, p[i], "coefficient {i} mod q1");
             assert_eq!(back[i] % params.limbs[1].q(), p[i] % params.limbs[1].q(), "coefficient {i} mod q2");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "different configuration")]
+    fn crt_combine_rejects_a_foreign_configuration() {
+        // SOL-UMBRA-01 (REVERIFY-3): same limb count, limbs in the
+        // opposite order — a different configuration with a different
+        // id. Limb count alone used to admit this silently.
+        let params = RnsParams::pair(1024);
+        let reversed = RnsParams::new(vec![
+            RlweParams::with_set(1024, ParamSet::v2()),
+            RlweParams::new(1024),
+        ]);
+        assert_ne!(params.id(), reversed.id());
+        let p = Poly::new(vec![7u64; 1024], params.limbs[0].q());
+        let rns = RnsPoly::from_poly(&params, &p);
+        let _ = rns.crt_combine(&reversed);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus differs")]
+    fn crt_combine_rejects_a_tampered_limb_modulus() {
+        // SOL-UMBRA-01 (REVERIFY-3): the configuration id matches but
+        // one limb's own modulus does not — the per-limb N/q check
+        // must fire, not just the id check.
+        let params = RnsParams::pair(1024);
+        let p = Poly::new(vec![7u64; 1024], params.limbs[0].q());
+        let mut rns = RnsPoly::from_poly(&params, &p);
+        rns.limbs[1] = Poly::new(vec![0u64; 1024], 65_537);
+        let _ = rns.crt_combine(&params);
+    }
+
+    #[test]
+    #[should_panic(expected = "different configuration")]
+    fn rns_mul_rejects_a_foreign_configuration() {
+        // SOL-UMBRA-01 (REVERIFY-3): the multiplication gate checks
+        // both operands against the configuration, not limb counts.
+        let params = RnsParams::pair(1024);
+        let other = RnsParams::pair(2048);
+        let p = Poly::new(vec![3u64; 1024], params.limbs[0].q());
+        let x = RnsPoly::from_poly(&params, &p);
+        let q = Poly::new(vec![3u64; 2048], other.limbs[0].q());
+        let y = RnsPoly::from_poly(&other, &q);
+        let _ = rns_poly_mul(&params, &CpuNtt, &x, &y);
+    }
+
+    #[test]
+    fn rns_product_carries_the_configuration_id() {
+        let params = RnsParams::pair(1024);
+        let p = Poly::new(vec![3u64; 1024], params.limbs[0].q());
+        let x = RnsPoly::from_poly(&params, &p);
+        assert_eq!(x.config_id(), params.id());
+        let prod = rns_poly_mul(&params, &CpuNtt, &x, &x);
+        assert_eq!(prod.config_id(), params.id());
     }
 
     #[test]
