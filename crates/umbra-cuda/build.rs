@@ -55,12 +55,16 @@ fn main() {
     // Package the object into a static library. MSVC hosts have lib.exe
     // (from the VC toolchain) and no `ar`; GNU/Clang hosts have `ar`.
     if is_msvc {
-        let vc_lib = env::var_os("LIB").and_then(|dirs| {
-            dirs.split(';').find_map(|d| {
-                let p = PathBuf::from(d).join("lib.exe");
+        // vcvarsall sets LIB to the VC lib directory, which contains
+        // lib.exe; fall back to PATH if it is not set.
+        let vc_lib = env::var("LIB")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|d| {
+                let p = PathBuf::from(d.trim()).join("lib.exe");
                 p.exists().then_some(p)
             })
-        });
+            .next();
         let lib_exe = vc_lib.unwrap_or_else(|| PathBuf::from("lib.exe"));
         let status = Command::new(&lib_exe)
             .args(["/OUT", &format!("{}{}", lib.display(), "")])
