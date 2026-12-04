@@ -230,6 +230,21 @@ impl RlweParams {
             self.q, self.set.limbs[0],
             "modulus desynced from parameter set"
         );
+        // Intrinsic sanity before the remaining desync checks: a
+        // backend rebuild (CpuNtt / CUDA prep) that supplies a root
+        // which is not a primitive 2N-th root at all must be rejected
+        // for that reason — the intrinsic defect — not for disagreeing
+        // with the set's root, which it also does. (The merged #45/#47
+        // combination fired "primitive root desynced" here first and
+        // left main's suite red; the modulus desync stays first
+        // because every check below is computed modulo q.)
+        assert!(self.n.is_power_of_two());
+        assert_eq!((self.q - 1) % (2 * self.n as u64), 0, "2N must divide q-1");
+        let psi = crate::ntt::negacyclic_twist_root(self);
+        assert!(
+            crate::modarith::has_exact_order(psi, 2 * self.n as u64, self.q),
+            "twist root must have exact order 2N"
+        );
         assert_eq!(
             self.primitive_root, self.set.primitive_root,
             "primitive root desynced from parameter set"
@@ -238,13 +253,6 @@ impl RlweParams {
             self.sigma.to_bits(),
             self.set.sigma_bits,
             "sigma desynced from parameter set"
-        );
-        assert!(self.n.is_power_of_two());
-        assert_eq!((self.q - 1) % (2 * self.n as u64), 0, "2N must divide q-1");
-        let psi = crate::ntt::negacyclic_twist_root(self);
-        assert!(
-            crate::modarith::has_exact_order(psi, 2 * self.n as u64, self.q),
-            "twist root must have exact order 2N"
         );
     }
 }
