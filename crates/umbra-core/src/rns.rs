@@ -28,6 +28,15 @@ pub struct RnsParams {
     pub id: u64,
 }
 
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
 impl RnsParams {
     pub fn new(limbs: Vec<RlweParams>) -> Self {
         assert!(!limbs.is_empty(), "RNS needs at least one limb");
@@ -36,6 +45,23 @@ impl RnsParams {
             limbs.iter().all(|p| p.n() == n),
             "RNS limbs must share the ring degree"
         );
+        // Garner recombination is only valid over pairwise coprime
+        // moduli: the mixed-radix inverse of the partial product
+        // modulo q_j exists iff gcd(prod_{i<j} q_i, q_j) == 1.
+        // Without this check a duplicated limb surfaces as a
+        // misleading "0 has no inverse" panic inside `invmod`, and
+        // distinct-but-non-coprime limbs are accepted silently and
+        // recombine to wrong values.
+        for i in 0..limbs.len() {
+            for j in (i + 1)..limbs.len() {
+                let g = gcd(limbs[i].q(), limbs[j].q());
+                assert!(
+                    g == 1,
+                    "RNS limb moduli must be pairwise coprime: \
+                     limbs {i} and {j} share factor {g}"
+                );
+            }
+        }
         let mut mixed_radix_invs = Vec::with_capacity(limbs.len());
         let mut prod: u128 = 1;
         for p in &limbs {
@@ -102,6 +128,27 @@ impl RnsPoly {
     /// CRT recombination (iterative Garner, u128 intermediates) to a
     /// single polynomial modulo Q = prod q_i.
     pub fn crt_combine(&self, params: &RnsParams) -> Poly {
+        assert_eq!(
+            self.limbs.len(),
+            params.limbs.len(),
+            "RNS poly limb count must match params"
+        );
+        for (j, limb) in self.limbs.iter().enumerate() {
+            assert_eq!(
+                limb.q(),
+                params.limbs[j].q(),
+                "limb {j} modulus mismatch: poly is over {} but params limb is over {}",
+                limb.q(),
+                params.limbs[j].q()
+            );
+            assert_eq!(
+                limb.len(),
+                params.n(),
+                "limb {j} length mismatch: poly has {} coefficients, ring degree is {}",
+                limb.len(),
+                params.n()
+            );
+        }
         let n = params.n();
         let q_combined = params.combined_modulus() as u128;
         let mut out = vec![0u64; n];
@@ -134,6 +181,12 @@ pub fn rns_poly_mul<B: NttBackend>(
 ) -> RnsPoly {
     assert_eq!(x.limbs.len(), params.limbs.len());
     assert_eq!(y.limbs.len(), params.limbs.len());
+    for (j, lp) in params.limbs.iter().enumerate() {
+        assert_eq!(x.limbs[j].q(), lp.q(), "x limb {j} modulus mismatch");
+        assert_eq!(y.limbs[j].q(), lp.q(), "y limb {j} modulus mismatch");
+        assert_eq!(x.limbs[j].len(), lp.n(), "x limb {j} length mismatch");
+        assert_eq!(y.limbs[j].len(), lp.n(), "y limb {j} length mismatch");
+    }
     let limbs = params
         .limbs
         .iter()
@@ -283,6 +336,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Build an `RlweParams` with an arbitrary modulus through the
+    /// public fields, bypassing `validate()` — the construction path
+    /// any downstream user of the pub API can take, and the one
+    /// `RnsParams::new` must defend against.
+    fn unchecked_params(n: usize, q: u64) -> RlweParams {
+        RlweParams {
+            n,
+            q,
+            primitive_root: 3,
+            sigma: 3.2,
+            set: ParamSet::v1(),
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "pairwise coprime")]
+    fn duplicate_limbs_are_rejected_by_name() {
+        // The same prime twice: Garner has no valid mixed-radix
+        // inverse for the second limb. Before the fix this surfaced
+        // only as invmod's misleading "0 has no inverse" panic.
+        let _ = RnsParams::new(vec![RlweParams::new(1024), RlweParams::new(1024)]);
+    }
+
+    #[test]
+    #[should_panic(expected = "pairwise coprime")]
+    fn noncoprime_distinct_limbs_are_rejected() {
+        // Distinct moduli sharing a factor: no inverse of the partial
+        // product exists modulo the second limb, so Garner would
+        // silently recombine to wrong values. Before the fix,
+        // construction succeeded without any complaint.
+        let a = unchecked_params(1024, RlweParams::Q);
+        let b = unchecked_params(1024, 2 * RlweParams::Q);
+        let _ = RnsParams::new(vec![a, b]);
+    }
+
+    #[test]
+    #[should_panic(expected = "limb 1 modulus mismatch")]
+    fn crt_combine_rejects_mismatched_limb_modulus() {
+        // A hand-built RnsPoly whose second limb lives over the wrong
+        // modulus: recombination must refuse, not mix residues.
+        let params = RnsParams::pair(1024);
+        let rns = RnsPoly {
+            limbs: vec![
+                Poly::new(vec![0u64; 1024], params.limbs[0].q()),
+                Poly::new(vec![0u64; 1024], params.limbs[0].q()),
+            ],
+        };
+        let _ = rns.crt_combine(&params);
     }
 
     #[test]
