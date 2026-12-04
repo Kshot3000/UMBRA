@@ -1,0 +1,78 @@
+name: CPU correctness and repository checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cpu-correctness-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: CPU / ${{ matrix.os }} / ${{ matrix.profile }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            profile: debug
+          - os: ubuntu-24.04
+            profile: release
+          - os: windows-2025
+            profile: release
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc --version
+          cargo --version
+
+      - name: Check all workspace targets with default features
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Debug workspace tests
+        if: matrix.profile == 'debug'
+        run: cargo test --workspace --locked
+
+      - name: Release workspace tests
+        if: matrix.profile == 'release'
+        run: cargo test --workspace --locked --release
+
+      - name: Local synthetic product gate (no chain or GPU)
+        if: matrix.profile == 'release'
+        run: python scripts/test_local_product.py
+
+  website:
+    name: Static website regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check website scripts and evidence-linked fixtures
+        run: |
+          node --version
+          node --check docs/lab-data.js
+          node --check docs/umbra.js
+          node scripts/test_website.cjs docs
