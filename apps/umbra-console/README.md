@@ -1,6 +1,6 @@
-# UMBRA Eclipse Console — review 1/5
+# UMBRA Eclipse Console — review 2/5
 
-Available screens: network, overview, setup. This is a stacked review branch; subsequent screens are added in later PRs.
+Available screens: network, overview, setup, tally. This is a stacked review branch; subsequent screens are added in later PRs.
 
 # UMBRA Eclipse Console · Windows desktop
 

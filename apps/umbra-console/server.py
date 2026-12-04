@@ -27,6 +27,7 @@ RPC = 'https://rpc.preview.midnight.network'
 INDEXER = 'https://indexer.preview.midnight.network/api/v4/graphql'
 COMMANDS = {
     'probe': ('CUDA backend probe', ['cargo','run','--release','--locked','-p','umbra-cuda','--features','cuda','--example','console_probe'], 'UMBRA_CUDA_PROBE_OK', True),
+    'tally': ('CPU encrypted tally', ['cargo','run','--release','--locked','-p','umbra-node','--bin','umbra-tally-demo'], 'demo OK:', False),
 }
 def utc():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
