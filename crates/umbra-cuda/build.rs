@@ -66,8 +66,11 @@ fn main() {
             })
             .next();
         let lib_exe = vc_lib.unwrap_or_else(|| PathBuf::from("lib.exe"));
+        // MSVC lib.exe takes the output as /OUT:filename (single argument);
+        // a space-separated /OUT treats the path as an input file.
+        let out = format!("/OUT:{}", lib.display());
         let status = Command::new(&lib_exe)
-            .args(["/OUT", &format!("{}{}", lib.display(), "")])
+            .arg(&out)
             .arg(&obj)
             .status()
             .expect("failed to spawn lib.exe (MSVC toolchain not on PATH?)");
