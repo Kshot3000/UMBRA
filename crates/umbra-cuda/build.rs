@@ -29,8 +29,9 @@ fn main() {
         .expect("feature `cuda`: CUDA toolkit not found. Set CUDA_PATH or install the toolkit (expected /usr/local/cuda).");
     let nvcc = cuda_home.join("bin").join("nvcc");
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let obj = out_dir.join("fused_ntt.o");
-    let lib = out_dir.join("libumbra_fused_ntt.a");
+    let is_msvc = env::var("CARGO_CFG_TARGET_ENV").map(|v| v == "msvc").unwrap_or(false);
+    let obj = out_dir.join(if is_msvc { "fused_ntt.obj" } else { "fused_ntt.o" });
+    let lib = out_dir.join(if is_msvc { "umbra_fused_ntt.lib" } else { "libumbra_fused_ntt.a" });
 
     let status = Command::new(&nvcc)
         .args([
@@ -51,17 +52,56 @@ fn main() {
         .expect("feature `cuda`: failed to spawn nvcc");
     assert!(status.success(), "feature `cuda`: nvcc failed on kernels/fused_ntt.cu");
 
-    let status = Command::new("ar")
-        .arg("crs")
-        .arg(&lib)
-        .arg(&obj)
-        .status()
-        .expect("failed to spawn ar");
-    assert!(status.success(), "ar failed while packaging libumbra_fused_ntt.a");
+    // Package the object into a static library. MSVC hosts have lib.exe
+    // (from the VC toolchain) and no `ar`; GNU/Clang hosts have `ar`.
+    if is_msvc {
+        let vc_lib = env::var_os("LIB").and_then(|dirs| {
+            dirs.split(';').find_map(|d| {
+                let p = PathBuf::from(d).join("lib.exe");
+                p.exists().then_some(p)
+            })
+        });
+        let lib_exe = vc_lib.unwrap_or_else(|| PathBuf::from("lib.exe"));
+        let status = Command::new(&lib_exe)
+            .args(["/OUT", &format!("{}{}", lib.display(), "")])
+            .arg(&obj)
+            .status()
+            .expect("failed to spawn lib.exe (MSVC toolchain not on PATH?)");
+        assert!(status.success(), "lib.exe failed while packaging umbra_fused_ntt.lib");
+    } else {
+        let status = Command::new("ar")
+            .arg("crs")
+            .arg(&lib)
+            .arg(&obj)
+            .status()
+            .expect("failed to spawn ar");
+        assert!(status.success(), "ar failed while packaging libumbra_fused_ntt.a");
+    }
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=umbra_fused_ntt");
-    println!("cargo:rustc-link-search=native={}", cuda_home.join("lib64").display());
+    // CUDA library layout differs by host: lib64 on Linux, lib/x64 (or
+    // lib) on Windows.
+    let cuda_lib = if is_msvc {
+        let p = cuda_home.join("lib").join("x64");
+        if p.exists() {
+            p
+        } else {
+            cuda_home.join("lib")
+        }
+    } else {
+        let p = cuda_home.join("lib64");
+        if p.exists() {
+            p
+        } else {
+            cuda_home.join("lib")
+        }
+    };
+    println!("cargo:rustc-link-search=native={}", cuda_lib.display());
     println!("cargo:rustc-link-lib=dylib=cudart");
-    println!("cargo:rustc-link-lib=dylib=stdc++");
+    if is_msvc {
+        println!("cargo:rustc-link-lib=dylib=msvcprt");
+    } else {
+        println!("cargo:rustc-link-lib=dylib=stdc++");
+    }
 }
