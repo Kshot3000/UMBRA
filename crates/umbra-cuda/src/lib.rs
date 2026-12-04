@@ -464,6 +464,29 @@ pub fn gpu_external_product_batch(
     rgsw: &umbra_core::RgswCiphertext,
 ) -> Result<Vec<umbra_core::RlweCiphertext>, CudaError> {
     use umbra_core::params::LatticeParams;
+    // Cross-set gate, mirroring umbra_core::external_product: this
+    // path accumulates with Poly adds only, so without the check
+    // even the CPU path's incidental id asserts are absent — a
+    // foreign ciphertext or RGSW row would be consumed silently and
+    // the result stamped with the input ct's own id.
+    for ct in cts {
+        assert!(
+            umbra_core::params_match(ct, params),
+            "gpu_external_product_batch: ciphertext belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+            ct.params_id,
+            params.set_id()
+        );
+    }
+    for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+        for (which, row) in [("z", z), ("w", w)] {
+            assert!(
+                umbra_core::params_match(row, params),
+                "gpu_external_product_batch: RGSW row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+                row.params_id,
+                params.set_id()
+            );
+        }
+    }
     let levels = rgsw.rows.len();
     let per_ep = 4 * levels;
     let mut pairs: Vec<(Poly, Poly)> = Vec::with_capacity(per_ep * cts.len());
@@ -583,6 +606,23 @@ impl ResidentKey {
         })
     }
 
+    /// Cross-set gate for key material: flatten() drops the rows'
+    /// params_ids, so the binding is checked here, before upload —
+    /// a resident key built from another set's RGSW rows would
+    /// otherwise be indistinguishable from a correct one.
+    fn check_rgsw_set(params: &umbra_core::params::RlweParams, rgsw: &umbra_core::RgswCiphertext) {
+        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+            for (which, row) in [("z", z), ("w", w)] {
+                assert!(
+                    umbra_core::params_match(row, params),
+                    "ResidentKey: RGSW row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+                    row.params_id,
+                    params.set_id()
+                );
+            }
+        }
+    }
+
     fn flatten(rgsws: &[&umbra_core::RgswCiphertext], n: usize) -> Vec<u32> {
         let mut flat = Vec::with_capacity(rgsws.len() * 12 * n);
         for rg in rgsws {
@@ -601,6 +641,7 @@ impl ResidentKey {
         rgsw: &umbra_core::RgswCiphertext,
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
+        Self::check_rgsw_set(params, rgsw);
         let flat = Self::flatten(&[rgsw], params.n());
         Self::create(params, flat, rgsw.rows.len(), 1, rgsw.gadget)
     }
@@ -617,6 +658,9 @@ impl ResidentKey {
         let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus.len() * 2);
         all.extend(bsk.plus.iter());
         all.extend(bsk.minus.iter());
+        for rg in &all {
+            Self::check_rgsw_set(params, rg);
+        }
         let levels = bsk.plus.first().map(|r| r.rows.len()).unwrap_or(0);
         let flat = Self::flatten(&all, params.n());
         Self::create(params, flat, levels, all.len(), bsk.gadget)
@@ -658,6 +702,12 @@ impl ResidentKey {
         ct: &umbra_core::RlweCiphertext,
     ) -> Result<umbra_core::RlweCiphertext, CudaError> {
         use umbra_core::params::LatticeParams;
+        assert!(
+            umbra_core::params_match(ct, params),
+            "ResidentKey::external_product_at: ciphertext belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+            ct.params_id,
+            params.set_id()
+        );
         let n = params.n();
         // Digit decomposition uses the resident key's own gadget,
         // stored at construction from the source ciphertexts.
