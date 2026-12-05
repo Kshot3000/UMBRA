@@ -206,6 +206,27 @@ pub fn bootstrapping_keygen<B: NttBackend>(
 /// the modulus-switch rounding walk (predicted std ≈ 6.5 positions);
 /// a spike table at exactly N/2 would miss by design.
 pub fn lut_from_windows(n: usize, f0: u8, f1: u8) -> Vec<u8> {
+    // The constructors are the one place a lookup table is *built*;
+    // judge their inputs here, at the boundary, instead of letting a
+    // malformed table flow into blind rotation. Ungated (all
+    // probe-verified on main): f0/f1 were any u8, so
+    // lut_from_windows(1024, 0, 2) built a table whose window entries
+    // are 2 — not bits — and blind rotation encoded them at 2·delta;
+    // f0 = 255 did the same at 255·delta. And the window arithmetic
+    // silently degenerates below a multiple of 4: n = 0 built an empty
+    // table, n = 1 identity was [0], n = 2 identity was [1, 0], and
+    // n = 6 gave asymmetric windows [0, 1, 1, 1, 0, 0] — none of them
+    // the windowed table the caller asked for. (A raw &[u8] handed
+    // directly to blind_rotate is a different entry point; that gate
+    // is PR #50's, not this constructor gate's.)
+    assert!(
+        f0 <= 1 && f1 <= 1,
+        "LUT values must be bits, got f0 = {f0}, f1 = {f1}"
+    );
+    assert!(
+        n >= 4 && n % 4 == 0,
+        "LUT degree must be a multiple of 4 so the windows are exact quarters, got n = {n}"
+    );
     (0..n)
         .map(|j| if (n / 4..3 * n / 4).contains(&j) { f1 } else { f0 })
         .collect()
@@ -434,6 +455,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "LUT values must be bits")]
+    fn lut_from_windows_rejects_non_bit_window_value() {
+        // Previously silent: 512 entries of 2, encoded at 2·delta by
+        // blind rotation.
+        let _ = lut_from_windows(1024, 0, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "LUT values must be bits")]
+    fn lut_from_windows_rejects_non_bit_outside_value() {
+        // Previously silent: 512 entries of 255.
+        let _ = lut_from_windows(1024, 255, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "windows are exact quarters")]
+    fn lut_from_windows_rejects_zero_degree() {
+        // Previously silent: an empty table.
+        let _ = lut_from_windows(0, 0, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "windows are exact quarters")]
+    fn lut_identity_rejects_degree_one() {
+        // Previously silent: identity at n = 1 was [0] — the window
+        // range is empty, so the "identity" table mapped 1 to 0.
+        let _ = lut_identity(1);
+    }
+
+    #[test]
+    #[should_panic(expected = "windows are exact quarters")]
+    fn lut_not_rejects_degree_three() {
+        // Previously silent: NOT at n = 3 was [0, 0, 1].
+        let _ = lut_not(3);
+    }
+
+    #[test]
+    #[should_panic(expected = "windows are exact quarters")]
+    fn lut_from_windows_rejects_degree_not_divisible_by_four() {
+        // Previously silent: n = 6 identity was [0, 1, 1, 1, 0, 0] —
+        // windows of width 3 and 2, not quarters.
+        let _ = lut_from_windows(6, 0, 1);
+    }
+
+    #[test]
+    fn lut_constructors_accept_smallest_exact_degree() {
+        // Positive control: n = 4 is the smallest degree whose windows
+        // are exact quarters, and the gate must not over-reject it.
+        assert_eq!(lut_identity(4), vec![0, 1, 1, 0]);
+        assert_eq!(lut_not(4), vec![1, 0, 0, 1]);
+        assert_eq!(lut_from_windows(4, 1, 1), vec![1, 1, 1, 1]);
+        let id = lut_identity(1024);
+        assert_eq!(id.iter().filter(|&&b| b == 1).count(), 512);
+        assert_eq!(id[256], 1);
+        assert_eq!(id[255], 0);
+        assert_eq!(id[768], 0);
     }
 
     fn switch_ct(a: Vec<u64>, b: u64) -> LweCiphertext {
