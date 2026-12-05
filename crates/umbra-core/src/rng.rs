@@ -95,6 +95,21 @@ impl Rng {
     /// table) or Knuth-Yao sampler with fixed precision. See
     /// docs/ARCHITECTURE_CRITIQUE.md.
     pub fn gaussian(&mut self, sigma: f64) -> i64 {
+        // Sigma is the error distribution's only parameter, and every
+        // caller's params struct carries it in a public field, so this
+        // sampler is the choke point where it must be judged. The
+        // failure modes are silent: a NaN sigma makes every sample
+        // `NaN.round() as i64` = 0 and a zero sigma does the same by
+        // definition — either way encryption runs with NO error term,
+        // which voids the LWE assumption without any error surfacing;
+        // an infinite sigma saturates every sample to i64 extremes;
+        // a negative sigma silently samples with |sigma|. Reject all
+        // of them here, release-active, before the spare is consumed
+        // (the spare path multiplies by this call's sigma too).
+        assert!(
+            sigma.is_finite() && sigma > 0.0,
+            "gaussian sigma must be finite and positive, got {sigma}"
+        );
         if let Some(z) = self.spare_gaussian.take() {
             return (z * sigma).round() as i64;
         }
@@ -153,6 +168,42 @@ mod tests {
         let var = sumsq as f64 / n as f64 - mean * mean;
         assert!(mean.abs() < 0.15, "mean {mean}");
         assert!((var.sqrt() - 3.2).abs() < 0.25, "std {}", var.sqrt());
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn gaussian_rejects_nan_sigma() {
+        // Previously silent: every sample was `NaN.round() as i64` = 0,
+        // i.e. encryption with no error term at all.
+        let mut rng = Rng::from_seed(3);
+        let _ = rng.gaussian(f64::NAN);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn gaussian_rejects_zero_sigma() {
+        // Previously silent: a zero sigma is a noiseless scheme by
+        // definition — the LWE assumption is void and nothing complained.
+        let mut rng = Rng::from_seed(3);
+        let _ = rng.gaussian(0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn gaussian_rejects_negative_sigma() {
+        // Previously silent: samples came out with |sigma|, so a sign
+        // error in a parameter table was indistinguishable from intent.
+        let mut rng = Rng::from_seed(3);
+        let _ = rng.gaussian(-3.2);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn gaussian_rejects_infinite_sigma() {
+        // Previously silent garbage: every sample saturated to an i64
+        // extreme, burying the plaintext under maximal noise.
+        let mut rng = Rng::from_seed(3);
+        let _ = rng.gaussian(f64::INFINITY);
     }
 
     #[test]
