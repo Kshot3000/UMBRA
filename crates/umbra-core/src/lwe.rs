@@ -105,6 +105,82 @@ impl LweParams {
     pub fn delta(&self) -> u64 {
         self.q / 2
     }
+
+    /// The LWE trust-boundary check, mirroring `RlweParams::validate`.
+    /// The fields are pub, so a struct literal bypasses `new` entirely;
+    /// every public entry point in this module re-checks here rather
+    /// than run on parameters the layer cannot support. Probe-verified
+    /// on main (UMBRA-LWE-1): a literal `n = 3` parameter set and a
+    /// literal foreign modulus `q = 101` both encrypted and decrypted
+    /// round-trip cleanly, silently — the dimension set and the shared
+    /// field are load-bearing (extraction requires q to be the ring
+    /// layer's field and n to be a supported dimension), so a
+    /// self-consistent foreign instance is a wrong instance, not a
+    /// legitimate one.
+    pub fn validate(&self) {
+        assert!(
+            matches!(self.n, 512 | 1024),
+            "LWE dimension must be 512 or 1024 (Phase 1 supports {{512, 1024}}; 1024 = extraction dimension), got {}",
+            self.n
+        );
+        assert_eq!(
+            self.q,
+            Self::Q,
+            "LWE modulus must be the shared field q = {} (extraction requires it), got {}",
+            Self::Q,
+            self.q
+        );
+        assert!(
+            self.sigma.is_finite() && self.sigma > 0.0,
+            "sigma must be finite and positive, got {}",
+            self.sigma
+        );
+    }
+}
+
+/// Whole-secret gate for the LWE layer: the secret's length must be
+/// the parameter dimension and every coefficient must be ternary.
+/// `LweSecretKey`'s field is pub, so a literal-built secret bypasses
+/// `lwe_keygen`; probe-verified on main, a secret of 512 copies of
+/// 1000 encrypted and decrypted round-trip cleanly (the phase cancels
+/// exactly at any secret value), silently voiding the ternary-secret
+/// noise and security story every figure in this module assumes.
+fn check_secret(params: &LweParams, sk: &LweSecretKey) {
+    params.validate();
+    assert_eq!(
+        sk.s.len(),
+        params.n,
+        "LWE secret dimension {} != parameter dimension {}",
+        sk.s.len(),
+        params.n
+    );
+    assert!(
+        sk.s.iter().all(|&s| (-1..=1).contains(&s)),
+        "LWE secret must be ternary (-1/0/1)"
+    );
+}
+
+/// Whole-ciphertext gate for the LWE layer: dimension must be the
+/// parameter dimension and every component a residue mod q.
+/// `LweCiphertext`'s fields are pub; probe-verified on main, a
+/// dimension-3 ciphertext under dimension-512 parameters produced a
+/// phase and a decrypted bit, `lwe_add` / `lwe_scalar_mul` returned
+/// foreign-dimension ciphertexts, and a coefficient `a_i = q` was
+/// silently reduced to 0 by the fully-reducing `mulmod` — none of it
+/// named. (`b >= q` died only incidentally, inside `submod`.)
+fn check_ciphertext(params: &LweParams, ct: &LweCiphertext) {
+    assert_eq!(
+        ct.a.len(),
+        params.n,
+        "LWE ciphertext dimension {} != parameter dimension {}",
+        ct.a.len(),
+        params.n
+    );
+    assert!(
+        ct.b < params.q && ct.a.iter().all(|&x| x < params.q),
+        "LWE ciphertext components must be residues mod q ({})",
+        params.q
+    );
 }
 
 /// Ternary secret, stored signed (-1/0/1) — unlike the ring secret,
@@ -122,6 +198,7 @@ pub struct LweCiphertext {
 }
 
 pub fn lwe_keygen(params: &LweParams, rng: &mut Rng) -> LweSecretKey {
+    params.validate();
     LweSecretKey {
         s: (0..params.n).map(|_| rng.ternary()).collect(),
     }
@@ -160,6 +237,7 @@ pub fn lwe_encrypt_value(
     value: u64,
     rng: &mut Rng,
 ) -> LweCiphertext {
+    check_secret(params, sk);
     assert!(value < params.q, "value must be a field element");
     let a: Vec<u64> = (0..params.n).map(|_| rng.uniform_mod(params.q)).collect();
     let e = rng.gaussian(params.sigma);
@@ -180,6 +258,8 @@ pub fn lwe_encrypt(params: &LweParams, sk: &LweSecretKey, bit: u8, rng: &mut Rng
 
 /// Phase v = b - <a, s> = e + delta*m (still encoded).
 pub fn lwe_phase(params: &LweParams, sk: &LweSecretKey, ct: &LweCiphertext) -> u64 {
+    check_secret(params, sk);
+    check_ciphertext(params, ct);
     submod(ct.b, inner_phase(&ct.a, &sk.s, params.q), params.q)
 }
 
@@ -227,7 +307,9 @@ pub fn lwe_noise_estimate(
 /// layer where both bits are 1: 2*delta = q-1 ≡ -1, decoding to 0);
 /// noises add.
 pub fn lwe_add(params: &LweParams, x: &LweCiphertext, y: &LweCiphertext) -> LweCiphertext {
-    assert_eq!(x.a.len(), y.a.len(), "dimension mismatch");
+    params.validate();
+    check_ciphertext(params, x);
+    check_ciphertext(params, y);
     LweCiphertext {
         a: x.a
             .iter()
@@ -241,6 +323,8 @@ pub fn lwe_add(params: &LweParams, x: &LweCiphertext, y: &LweCiphertext) -> LweC
 /// Homomorphic plaintext scalar multiplication. Noise scales by |k|;
 /// the bit scales by k mod 2.
 pub fn lwe_scalar_mul(params: &LweParams, x: &LweCiphertext, k: i64) -> LweCiphertext {
+    params.validate();
+    check_ciphertext(params, x);
     let kk = signed_mod(k, params.q);
     LweCiphertext {
         a: x.a.iter().map(|&u| mulmod(u, kk, params.q)).collect(),
@@ -412,6 +496,17 @@ pub fn key_switch_keygen(
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> KeySwitchKey {
+    target_params.validate();
+    // The source secret has no parameter set of its own (its length
+    // defines n_in), but the ternary contract is the same: keygen
+    // encrypts s'_i * B^j on the assumption s'_i is -1/0/1, and a
+    // literal-built non-ternary source would silently mint key
+    // material for a different secret than the header claims.
+    assert!(
+        source_sk.s.iter().all(|&s| (-1..=1).contains(&s)),
+        "key-switch source secret must be ternary (-1/0/1)"
+    );
+    check_secret(target_params, target_sk);
     let q = target_params.q;
     let mut power = 1u64;
     let mut powers = Vec::with_capacity(gadget.levels);
@@ -489,8 +584,19 @@ pub fn key_switch(
     ksk: &KeySwitchKey,
     ct: &LweCiphertext,
 ) -> LweCiphertext {
+    target_params.validate();
     assert_eq!(ct.a.len(), ksk.n_in, "ciphertext dimension != key source dimension");
     assert_eq!(target_params.n, ksk.n_out, "params dimension != key target dimension");
+    // The input ciphertext's dimension is the *source* dimension, so
+    // check_ciphertext (which judges against target_params) does not
+    // apply; its residues are judged here instead — gadget_decompose
+    // would otherwise decompose a non-residue a_i >= q as written,
+    // silently switching a different value than the residue class.
+    assert!(
+        ct.b < target_params.q && ct.a.iter().all(|&x| x < target_params.q),
+        "key-switch input components must be residues mod q ({})",
+        target_params.q
+    );
     check_ksk_shape(ksk);
     let mut acc = LweCiphertext {
         a: vec![0u64; ksk.n_out],
@@ -525,6 +631,95 @@ mod tests {
         let mut rng = Rng::from_seed(SEED);
         let sk = lwe_keygen(&params, &mut rng);
         (params, sk, rng)
+    }
+
+    // --- Unvalidated LWE input class (UMBRA-LWE-1) ---
+    // LweParams / LweSecretKey / LweCiphertext all have pub fields, so
+    // every value below is constructible through the public API. Each
+    // case was probe-verified silent on main before the gate (the
+    // probe's exact outputs are in the PR evidence): the values are
+    // self-consistent, so round-trips passed — the contracts they
+    // break (supported dimension, shared field, ternary secret,
+    // residue components) are what the gates now name.
+
+    #[test]
+    #[should_panic(expected = "LWE dimension must be 512 or 1024")]
+    fn lwe_rejects_literal_unsupported_dimension_params() {
+        let params = LweParams { n: 3, q: LweParams::Q, sigma: 3.2 };
+        let mut rng = Rng::from_seed(SEED);
+        let _ = lwe_keygen(&params, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE modulus must be the shared field")]
+    fn lwe_rejects_literal_foreign_modulus_params() {
+        let params = LweParams { n: 512, q: 101, sigma: 3.2 };
+        let sk = LweSecretKey { s: vec![1; 512] };
+        let mut rng = Rng::from_seed(SEED);
+        let _ = lwe_encrypt(&params, &sk, 1, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE secret must be ternary")]
+    fn lwe_rejects_nonternary_secret() {
+        let (params, _, mut rng) = setup();
+        let big = LweSecretKey { s: vec![1000; 512] };
+        let _ = lwe_encrypt(&params, &big, 1, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE secret dimension")]
+    fn lwe_rejects_short_secret() {
+        let (params, _, mut rng) = setup();
+        let short = LweSecretKey { s: vec![1, 0, -1] };
+        let _ = lwe_encrypt(&params, &short, 1, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE ciphertext dimension")]
+    fn lwe_phase_rejects_foreign_dimension_ciphertext() {
+        // Before the gate, a dimension-3 ciphertext paired with a
+        // dimension-3 secret produced a phase under dimension-512
+        // parameters; here the full-length secret passes its gate so
+        // the ciphertext gate is the one that fires.
+        let (params, sk, _) = setup();
+        let ct = LweCiphertext { a: vec![5, 6, 7], b: 12345 };
+        let _ = lwe_phase(&params, &sk, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE ciphertext dimension")]
+    fn lwe_scalar_mul_rejects_foreign_dimension_ciphertext() {
+        let (params, _, _) = setup();
+        let ct = LweCiphertext { a: vec![1; 7], b: 9 };
+        let _ = lwe_scalar_mul(&params, &ct, 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "LWE ciphertext dimension")]
+    fn lwe_add_rejects_foreign_dimension_ciphertexts() {
+        let (params, _, _) = setup();
+        let ct = LweCiphertext { a: vec![5, 6, 7], b: 12345 };
+        let _ = lwe_add(&params, &ct, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "residues mod q")]
+    fn lwe_phase_rejects_nonresidue_ciphertext() {
+        let (params, sk, _) = setup();
+        let mut a = vec![0u64; 512];
+        a[0] = LweParams::Q; // a_0 = q silently aliased to 0 before the gate
+        let ct = LweCiphertext { a, b: 0 };
+        let _ = lwe_phase(&params, &sk, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "key-switch source secret must be ternary")]
+    fn key_switch_keygen_rejects_nonternary_source_secret() {
+        let (params, sk, mut rng) = setup();
+        let source = LweSecretKey { s: vec![7; 512] };
+        let gadget = GadgetParams::default();
+        let _ = key_switch_keygen(&source, &params, &sk, &gadget, &mut rng);
     }
 
     #[test]
