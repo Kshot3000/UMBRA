@@ -139,6 +139,15 @@ pub enum BridgeError {
     /// is a defect (the core layer panics on it); the bridge rejects it
     /// as an error instead.
     ParamsMismatch { first: u64, other: u64 },
+    /// Input `index` is not one well-formed ciphertext shape: its two
+    /// polynomials differ in degree or modulus, or its degree or
+    /// modulus differs from the first input's. A ciphertext is three
+    /// public fields — the `params_id` label alone does not tie the
+    /// polynomials to the set it names — and the core layer panics on
+    /// shape mismatches (degree / modulus asserts in polynomial
+    /// arithmetic); the bridge rejects them as an error instead, the
+    /// same contract as [`BridgeError::ParamsMismatch`].
+    ShapeMismatch { index: usize },
     /// `ScalarMul` is defined over exactly one input ciphertext.
     ScalarMulArity { supplied: usize },
 }
@@ -157,6 +166,10 @@ impl std::fmt::Display for BridgeError {
             BridgeError::ParamsMismatch { first, other } => write!(
                 f,
                 "inputs span parameter sets {first:#x} and {other:#x}"
+            ),
+            BridgeError::ShapeMismatch { index } => write!(
+                f,
+                "input {index}: ciphertext shape is inconsistent (degree or modulus)"
             ),
             BridgeError::ScalarMulArity { supplied } => {
                 write!(f, "scalar-mul job needs exactly 1 input, got {supplied}")
@@ -178,8 +191,12 @@ fn operation_name(op: &Operation) -> String {
 ///
 /// Verification, before any arithmetic: the supplied ciphertexts must
 /// number exactly the job's committed inputs, each one's recomputed
-/// placeholder commitment must equal the committed one, and all inputs
-/// must share one parameter set. The attestation then names the worker,
+/// placeholder commitment must equal the committed one, all inputs
+/// must share one parameter set, and every input must be one
+/// well-formed ciphertext shape (its two polynomials equal in degree
+/// and modulus, matching the first input's) — the commitment check
+/// binds the worker to the committed bytes, but the bytes themselves
+/// are not judged until the shape check runs. The attestation then names the worker,
 /// the operation, every input commitment, the parameter-set id and the
 /// backend that executed — it is an attestation, not a proof (see the
 /// module docs), and it says so in its own text.
@@ -208,6 +225,24 @@ pub fn execute_job(
                 first: params_id,
                 other: ct.params_id,
             });
+        }
+    }
+    // Shape: every input must be internally consistent (a and b of one
+    // degree and one modulus) and share the first input's degree and
+    // modulus. Without this, a committed-but-malformed ciphertext —
+    // craftable through the ciphertext's public fields under any
+    // params_id label — reaches ct_add / ct_scalar_mul, where the
+    // core layer either panics on the mismatch or, for an internally
+    // inconsistent single input, silently settles a commitment to a
+    // malformed output.
+    let (degree, modulus) = (inputs[0].a.len(), inputs[0].a.q());
+    for (index, ct) in inputs.iter().enumerate() {
+        if ct.a.len() != ct.b.len()
+            || ct.a.q() != ct.b.q()
+            || ct.a.len() != degree
+            || ct.a.q() != modulus
+        {
+            return Err(BridgeError::ShapeMismatch { index });
         }
     }
     let output = match &job.operation {
@@ -256,8 +291,17 @@ pub fn execute_job(
 /// Scale divisor for the tally encoding: S = q / TALLY_SCALE_DIVISOR.
 pub const TALLY_SCALE_DIVISOR: u64 = 4096;
 
-/// The tally scale S for a parameter set.
+/// The tally scale S for a parameter set. `RlweParams` fields are
+/// public, so a struct-literal set can name a modulus below the scale
+/// divisor: S would be 0 and `tally_max_total` would divide by it.
+/// Judge the precondition here, where every tally entry point
+/// funnels through, with a message that names it.
 pub fn tally_scale(params: &umbra_core::RlweParams) -> u64 {
+    assert!(
+        params.q >= TALLY_SCALE_DIVISOR,
+        "tally encoding needs q >= {TALLY_SCALE_DIVISOR} (the scale divisor), got q = {}",
+        params.q
+    );
     params.q / TALLY_SCALE_DIVISOR
 }
 
@@ -463,5 +507,86 @@ mod tests {
         let ct2 = encrypt(&p2, &CpuNtt, &sk2, &[1, 0, 1], &mut rng);
         assert_ne!(ciphertext_bytes(&ct1), ciphertext_bytes(&ct2));
         assert_ne!(ciphertext_commitment(&ct1), ciphertext_commitment(&ct2));
+    }
+
+    /// Hand-craft a ciphertext of an exact shape under a chosen
+    /// params_id label — possible because RlweCiphertext's fields are
+    /// public, which is exactly why the bridge must judge shapes
+    /// itself instead of trusting the label.
+    fn crafted(n_a: usize, n_b: usize, q_a: u64, q_b: u64, params_id: u64) -> RlweCiphertext {
+        use umbra_core::Poly;
+        RlweCiphertext {
+            a: Poly::new(vec![1; n_a], q_a),
+            b: Poly::new(vec![2; n_b], q_b),
+            params_id,
+        }
+    }
+
+    #[test]
+    fn worker_rejects_degree_mismatched_inputs() {
+        let params = RlweParams::new(1024);
+        let pid = params.set_id();
+        let c1 = crafted(1024, 1024, params.q, params.q, pid);
+        let c2 = crafted(512, 512, params.q, params.q, pid);
+        let job = ComputeJob {
+            job_id: "shape-1".into(),
+            operation: Operation::Add,
+            input_commitments: vec![ciphertext_commitment(&c1), ciphertext_commitment(&c2)],
+        };
+        let err = execute_job(&job, &[c1, c2], "u6-test", "cpu-reference-ntt")
+            .expect_err("degree-mismatched inputs must be refused, not panicked on");
+        assert_eq!(err, BridgeError::ShapeMismatch { index: 1 });
+    }
+
+    #[test]
+    fn worker_rejects_modulus_mismatched_inputs() {
+        // Same params_id label, different polynomial modulus: the label
+        // does not tie the polynomials to the set it names.
+        let params = RlweParams::new(1024);
+        let pid = params.set_id();
+        let c1 = crafted(1024, 1024, 897_581_057, 897_581_057, pid);
+        let c2 = crafted(1024, 1024, params.q, params.q, pid);
+        let job = ComputeJob {
+            job_id: "shape-2".into(),
+            operation: Operation::Add,
+            input_commitments: vec![ciphertext_commitment(&c1), ciphertext_commitment(&c2)],
+        };
+        let err = execute_job(&job, &[c1, c2], "u6-test", "cpu-reference-ntt")
+            .expect_err("modulus-mismatched inputs must be refused, not panicked on");
+        assert_eq!(err, BridgeError::ShapeMismatch { index: 1 });
+    }
+
+    #[test]
+    fn worker_rejects_internally_inconsistent_ciphertext() {
+        // a and b of different degrees: a single-input job computes on
+        // it without any cross-input check ever firing, so without the
+        // shape gate the worker settles a malformed output silently.
+        let params = RlweParams::new(1024);
+        let pid = params.set_id();
+        let c = crafted(1024, 512, params.q, params.q, pid);
+        let job = ComputeJob {
+            job_id: "shape-3".into(),
+            operation: Operation::ScalarMul(2),
+            input_commitments: vec![ciphertext_commitment(&c)],
+        };
+        let err = execute_job(&job, &[c], "u6-test", "cpu-reference-ntt")
+            .expect_err("an internally inconsistent ciphertext must be refused");
+        assert_eq!(err, BridgeError::ShapeMismatch { index: 0 });
+    }
+
+    #[test]
+    #[should_panic(expected = "tally encoding needs q >=")]
+    fn tally_scale_rejects_a_modulus_below_the_divisor() {
+        // Struct-literal parameters are an established pattern in this
+        // codebase; a q below the scale divisor made tally_max_total
+        // divide by the zero scale.
+        let tiny = RlweParams {
+            n: 16,
+            q: 100,
+            primitive_root: 3,
+            sigma: 3.2,
+            set: umbra_core::ParamSet::v1(),
+        };
+        let _ = tally_max_total(&tiny);
     }
 }
