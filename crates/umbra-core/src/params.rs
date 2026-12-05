@@ -318,7 +318,25 @@ impl CiphertextPacker for BinaryPacker {
             params.n(),
             "unpack expects exactly the ring degree of coefficients"
         );
-        coeffs.iter().map(|&c| c as u8).collect()
+        // The length was gated but the values were not: the old
+        // `c as u8` cast silently truncated every non-bit coefficient
+        // into a plausible-looking "bit" — probe-verified on main:
+        // 2 came back as 2 (not a bit at all), 257 came back as 1,
+        // and q-1 came back as 0. pack() judges its inputs bit by
+        // bit; the reverse conversion must judge them the same way,
+        // or a hand-built polynomial that was never a packed message
+        // unpacks to a different message with no error anywhere.
+        coeffs
+            .iter()
+            .map(|&c| {
+                assert!(
+                    c <= 1,
+                    "unpack expects bit coefficients (0/1), got {c}: \
+                     the polynomial was not produced by BinaryPacker::pack"
+                );
+                c as u8
+            })
+            .collect()
     }
 }
 
@@ -354,6 +372,57 @@ mod tests {
         let p = RlweParams::new(1024);
         let short = Poly::new(vec![0u64; 5], p.q());
         let _ = BinaryPacker.unpack(&p, &short);
+    }
+
+    #[test]
+    #[should_panic(expected = "unpack expects bit coefficients")]
+    fn packer_unpack_rejects_coefficient_two() {
+        // Probe-verified silent on main: coefficient 2 came back as
+        // the "bit" 2 — the returned vector was not a bit vector.
+        let p = RlweParams::new(1024);
+        let mut coeffs = vec![0u64; 1024];
+        coeffs[0] = 2;
+        let _ = BinaryPacker.unpack(&p, &Poly::new(coeffs, p.q()));
+    }
+
+    #[test]
+    #[should_panic(expected = "unpack expects bit coefficients")]
+    fn packer_unpack_rejects_coefficient_that_truncates_to_a_bit() {
+        // Probe-verified silent on main: coefficient 257 came back
+        // as bit 1 — the `as u8` truncation manufactured a legitimate
+        // looking bit out of a coefficient that was never one.
+        let p = RlweParams::new(1024);
+        let mut coeffs = vec![0u64; 1024];
+        coeffs[511] = 257;
+        let _ = BinaryPacker.unpack(&p, &Poly::new(coeffs, p.q()));
+    }
+
+    #[test]
+    #[should_panic(expected = "unpack expects bit coefficients")]
+    fn packer_unpack_rejects_minus_one_coefficient() {
+        // Probe-verified silent on main: coefficient q-1 (=-1) came
+        // back as bit 0.
+        let p = RlweParams::new(1024);
+        let mut coeffs = vec![0u64; 1024];
+        coeffs[1023] = p.q() - 1;
+        let _ = BinaryPacker.unpack(&p, &Poly::new(coeffs, p.q()));
+    }
+
+    #[test]
+    fn packer_unpack_accepts_bit_coefficients_at_every_position() {
+        // Positive control: a genuine bit polynomial — bits in the
+        // first, middle and last positions — unpacks exactly.
+        let p = RlweParams::new(1024);
+        let mut coeffs = vec![0u64; 1024];
+        coeffs[0] = 1;
+        coeffs[511] = 1;
+        coeffs[1023] = 1;
+        let out = BinaryPacker.unpack(&p, &Poly::new(coeffs, p.q()));
+        assert_eq!(out.len(), 1024);
+        assert_eq!(out.iter().sum::<u8>(), 3);
+        assert_eq!(out[0], 1);
+        assert_eq!(out[511], 1);
+        assert_eq!(out[1023], 1);
     }
 
     #[test]

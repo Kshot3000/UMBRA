@@ -112,6 +112,26 @@ pub struct RnsPoly {
 impl RnsPoly {
     /// Split a polynomial into residues modulo each limb.
     pub fn from_poly(params: &RnsParams, p: &Poly) -> Self {
+        // The split is a ring-element conversion: the input must be a
+        // full ring element of the configuration's degree. The old
+        // code judged nothing — probe-verified on main, a length-8
+        // (or even empty) polynomial under n = 1024 params silently
+        // produced length-8 (empty) limbs, an RnsPoly that is not an
+        // element of the ring its params describe. crt_combine and
+        // rns_poly_mul both gate limb lengths at their own entry
+        // points; the constructor that mints the limbs must gate the
+        // length it is minting, not leave a malformed value for a
+        // later consumer to trip over (or, in a longer chain, carry).
+        // The input's own modulus is deliberately NOT judged: the
+        // split reduces every coefficient modulo each limb, which is
+        // exact for a polynomial over any modulus.
+        assert_eq!(
+            p.len(),
+            params.n(),
+            "RNS split needs a full ring element: polynomial has {} coefficients, ring degree is {}",
+            p.len(),
+            params.n()
+        );
         let limbs = params
             .limbs
             .iter()
@@ -386,6 +406,40 @@ mod tests {
             ],
         };
         let _ = rns.crt_combine(&params);
+    }
+
+    #[test]
+    #[should_panic(expected = "RNS split needs a full ring element")]
+    fn from_poly_rejects_short_polynomial() {
+        // Probe-verified silent on main: a length-8 polynomial under
+        // n = 1024 params produced length-8 limbs — an RnsPoly that
+        // is not an element of the ring its params describe.
+        let params = RnsParams::pair(1024);
+        let short = Poly::new(vec![7u64; 8], params.limbs[0].q());
+        let _ = RnsPoly::from_poly(&params, &short);
+    }
+
+    #[test]
+    #[should_panic(expected = "RNS split needs a full ring element")]
+    fn from_poly_rejects_empty_polynomial() {
+        // Probe-verified silent on main: the empty polynomial split
+        // into empty limbs with no error anywhere.
+        let params = RnsParams::pair(1024);
+        let empty = Poly::new(vec![], params.limbs[0].q());
+        let _ = RnsPoly::from_poly(&params, &empty);
+    }
+
+    #[test]
+    fn from_poly_accepts_full_length_polynomial_over_any_modulus() {
+        // Positive control, and the scope of the gate stated as a
+        // test: a full-length polynomial splits into full-length
+        // limbs, and its own modulus is not judged — the residues
+        // are exact reductions modulo each limb whatever it was.
+        let params = RnsParams::pair(1024);
+        let foreign = Poly::new(vec![5u64; 1024], 1_000_000_007);
+        let rns = RnsPoly::from_poly(&params, &foreign);
+        assert!(rns.limbs.iter().all(|l| l.len() == 1024));
+        assert!(rns.limbs.iter().all(|l| l.iter().all(|&c| c == 5)));
     }
 
     #[test]
