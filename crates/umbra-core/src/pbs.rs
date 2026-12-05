@@ -262,6 +262,14 @@ pub fn blind_rotate<B: NttBackend>(
             }
         }
     }
+
+    // Whole-BSK shape gate at this entry point, not lazily inside the
+    // rotation loop: a switched coefficient of 0 skips its entry
+    // entirely, so a malformed entry at a skipped index would never
+    // reach the external product at all.
+    for rgsw in bsk.plus.iter().chain(bsk.minus.iter()) {
+        crate::rgsw::check_rgsw_shape(rgsw, n, q);
+    }
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
 
     // Accumulator: trivial encryption of delta · LUT, pre-rotated by
@@ -370,6 +378,28 @@ mod tests {
         let lwe_ct = LweCiphertext { a: vec![7, 9], b: 3 };
         let lut = lut_identity(p2.n());
         let _ = blind_rotate(&p2, &backend, &lwe_ct, &bsk1, &lut);
+    }
+    #[test]
+
+    #[should_panic(expected = "RGSW ciphertext")]
+    fn blind_rotate_rejects_bsk_entry_with_missing_row_at_skipped_index() {
+        // Corrupt the FIRST BSK entry (drop one gadget row), then
+        // rotate a ciphertext whose first switched coefficient is 0:
+        // the rotation loop skips that index entirely, so without an
+        // up-front whole-BSK shape gate the malformed entry is never
+        // touched and is silently accepted.
+        let params = RlweParams::new(1024);
+        let backend = CpuNtt;
+        let gadget = GadgetParams::default();
+        let mut rng = Rng::from_seed(SEED ^ 0xB51);
+        let ring_sk = rlwe::keygen(&params, &mut rng);
+        // Two-entry LWE secret: a two-entry BSK keeps the test small.
+        let lwe_sk = LweSecretKey { s: vec![0, 1] };
+        let mut bsk = bootstrapping_keygen(&params, &backend, &ring_sk, &lwe_sk, &gadget, &mut rng);
+        bsk.plus[0].rows.pop();
+        let lwe_ct = LweCiphertext { a: vec![0, 7], b: 3 };
+        let lut = lut_identity(params.n());
+        let _ = blind_rotate(&params, &backend, &lwe_ct, &bsk, &lut);
     }
 
     #[test]
