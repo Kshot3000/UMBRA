@@ -24,10 +24,10 @@ fn main() {
     println!("UMBRA Phase 4 demo — Silent Gavel addition-only tally (off-chain prototype)");
     println!(
         "params: N={}, q={}, sigma={}, params_id={:#018x}, backend={}",
-        params.n,
-        params.q,
-        params.sigma,
-        params.set_id(),
+        params.n(),
+        params.q(),
+        params.sigma(),
+        params.identity(),
         backend.name()
     );
     println!(

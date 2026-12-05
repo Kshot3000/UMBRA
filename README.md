@@ -29,9 +29,9 @@ never presented as measurements.
 | GPU external product | ✅ Measured on an RTX 3090: batched E=512 at 154.14 µs/EP, 6,488 EP/s, bit-for-bit gated ([U4](docs/evidence/u4.md)) |
 | Resident external-product API + end-to-end GPU bootstrap | ✅ Measured: resident EP 288.6 µs/EP; end-to-end GPU PBS **328.2 ms/PBS** (~4.3× the CPU prototype's ~1.40 s), replacing the earlier ~158 ms derived estimate, which is retired ([U4R](docs/evidence/u4.md)) |
 | Versioned parameter sets (v1/v2) + RNS limbs with CRT recombination | ✅ Implemented, gated at every N ([U5](docs/evidence/u5.md)) |
-| Lattice-estimator runs, classical **and** quantum cost models | ✅ Recorded for v1/v2/two-limb sets ([U5](docs/evidence/u5.md)). Both single-limb sets stay **teaching sets**; the two-limb configuration clears a 128-bit target under both models **only at N=4096** |
+| Lattice-estimator runs, classical **and** quantum cost models | ✅ Recorded for v1/v2/two-limb sets ([U5](docs/evidence/u5.md)). All sets stay **teaching sets**; the two-limb configuration clears a 128-bit target under both models **only at N=4096** (single-limb v1/v2 also clear the modelled target at N=2048/4096 under both models — the "only" scopes to the two-limb configuration; see the U5 remediation addendum) |
 | Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end; the hash-only Compact job-board contract compiles with `compact 0.5.3` — **compiled, not deployed** ([U6](docs/evidence/u6.md)) |
-| Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Ran on an RTX 3090 in WSL2; PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)) |
+| Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Measured on the retired **bedrrom** rig (one RTX 3090, WSL2): PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)). The Silent Gavel worker sweep (19.4× vs the best CPU row) was measured separately on **alien**, one RTX 3090, LLM server off ([acceptance](docs/evidence/pr3-acceptance.md)) — different machine, different workload; the figures are never blended. PhantomFHE and HEonGPU were assessed and excluded, not benchmarked (HERMES-U2 §2) |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) — not implemented |
 | Production samplers (CSPRNG + CDT/Knuth–Yao) | ❌ Not implemented — the Phase 1 deterministic PRNG and sampler remain; see Limits |
 | Security | ⚠️ **No production security claim.** Teaching parameter sets, a deterministic non-cryptographic PRNG, and a non-constant-time sampler. Do not protect real data with this. |
@@ -67,13 +67,18 @@ commitment-by-commitment against `docs/LATTICE_THREAT_MODEL.md`, is
 
 ```sh
 cargo test --workspace          # full test suite
-cargo run -p umbra-node         # demo: encrypt two toy bids (76, 92),
+cargo run -p umbra-node --bin umbra-node
+                                # demo: encrypt two toy bids (76, 92),
                                 # compute bitwise XOR, decrypt, print noise
 cargo run -p umbra-node --bin umbra-tally-demo
                                 # Phase 4 demo: Silent Gavel
                                 # addition-only tally, commit -> compute
                                 # -> settle, end to end
 ```
+
+(`umbra-node` builds two binaries, so `cargo run -p umbra-node`
+without `--bin` is ambiguous and cargo refuses it — name the binary
+explicitly, as above.)
 
 GPU paths build with `--features umbra-cuda/cuda` and need a CUDA
 toolchain; the core workspace builds offline with a stock Rust

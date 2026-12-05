@@ -88,3 +88,27 @@ Phase 3 parameter work (HERMES-U5).
   recorded NOT implemented — stated limits of the prototype, and
   blockers for any future production claim. No material change in
   the attack picture since 2026-12-02.
+- 2026-12-03 — Post-release audit remediation (Sol's independent
+  audit: CONDITIONAL FAIL on wording/scope/hardening; all
+  measurements and estimator results passed). Reassessments, recorded
+  in full in `docs/evidence/product-completion.md` (remediation
+  section) and `docs/evidence/audit-remediation.md`:
+  (1) Commitment 1's MET label was premature — identity now covers
+  set + ring degree + all cryptographic parameters, parameter
+  objects are immutable through their public API, compatibility is
+  enforced across RLWE/LWE/RGSW/PBS/bridge, and mixed-degree bridge
+  jobs are refused as errors instead of panicking; MET now stands on
+  that evidence, with the LWE layer's v1-modulus binding recorded as
+  the scope limit. (4) Commitment 4 now has its written
+  relative-noise assessment (`docs/evidence/u5.md` addendum):
+  implemented sets at α ≈ 2^-28 with dual attacks priced in; the
+  hypothetical two-limb α ≈ 2^-58 configuration (no encryption over
+  Q implemented) carries an explicit justification burden before any
+  use. (8) Standing-watch literature check performed: Chen's 2024
+  quantum-LWE claim (ePrint 2024/555) withdrawn by the author after
+  the Step 9 bug (found by Wu and, independently, Vidick) and still
+  withdrawn; dual-attack cost models remain debated at the few-bit
+  level in both directions (progressive-BKZ costing, BDGL overheads,
+  MATZOV-line dual attacks); the pinned estimator (67e4e7d) remains
+  the basis of the recorded numbers. No material change requiring a
+  parameter action; no label in `u5.md` changes.

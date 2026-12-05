@@ -66,17 +66,28 @@
 //! and its gadget choice is justified — and then measured — there.
 
 use crate::modarith::{addmod, centred, mulmod, negmod, submod};
-use crate::params::{LatticeParams, RlweParams};
+use crate::params::RlweParams;
 use crate::poly::Poly;
 use crate::rlwe::{RlweCiphertext, SecretKey as RlweSecretKey};
 use crate::rng::Rng;
 
 /// LWE parameters: dimension n over the same field as the ring layer.
+///
+/// SOL-UMBRA-01 remediation: the fields are crate-private and the
+/// values are read through accessors; instances are built only by
+/// `new`, so a parameter object cannot be mutated into a different
+/// configuration after ciphertexts have been stamped with its id.
+/// Scope limit, stated plainly: this layer has exactly one modulus —
+/// the ring layer's v1 prime (extraction requires the shared field,
+/// see the module docs) — so the LWE/PBS path is bound to the v1 set
+/// today. The identity below still covers (n, q, sigma) in full, and
+/// compatibility is enforced against it; a second LWE modulus would
+/// arrive as a new constructor, not a field mutation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LweParams {
-    pub n: usize,
-    pub q: u64,
-    pub sigma: f64,
+    pub(crate) n: usize,
+    pub(crate) q: u64,
+    pub(crate) sigma: f64,
 }
 
 impl Default for LweParams {
@@ -101,6 +112,40 @@ impl LweParams {
         }
     }
 
+    pub fn n(&self) -> usize {
+        self.n
+    }
+
+    pub fn q(&self) -> u64 {
+        self.q
+    }
+
+    pub fn sigma(&self) -> f64 {
+        self.sigma
+    }
+
+    /// Content address of the raw values (n, q, sigma bits) — the
+    /// same FNV-1a construction as the ring layer's identities.
+    pub(crate) fn id_of(n: usize, q: u64, sigma: f64) -> u64 {
+        let mut h: u64 = 14_695_981_039_346_656_037;
+        let mut mix = |bytes: &[u8]| {
+            for &b in bytes {
+                h ^= b as u64;
+                h = h.wrapping_mul(1_099_511_628_211);
+            }
+        };
+        mix(&(n as u64).to_le_bytes());
+        mix(&q.to_le_bytes());
+        mix(&sigma.to_bits().to_le_bytes());
+        h
+    }
+
+    /// Parameter identity of this instance: (n, q, sigma), all of it.
+    /// Ciphertexts are stamped with it and operations check it.
+    pub fn id(&self) -> u64 {
+        Self::id_of(self.n, self.q, self.sigma)
+    }
+
     /// Message encoding scale, delta = q/2 for a single bit.
     pub fn delta(&self) -> u64 {
         self.q / 2
@@ -114,11 +159,16 @@ pub struct LweSecretKey {
     pub s: Vec<i64>,
 }
 
-/// One LWE ciphertext: (a, b) with b = <a, s> + e + delta*m (mod q).
+/// One LWE ciphertext: (a, b) with b = <a, s> + e + delta*m (mod q),
+/// stamped with the identity of the `LweParams` it was made under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LweCiphertext {
     pub a: Vec<u64>,
     pub b: u64,
+    /// `LweParams::id` of the parameters this ciphertext was made
+    /// under (SOL-UMBRA-01: the LWE layer carries identity and
+    /// enforces it, like the ring layer).
+    pub params_id: u64,
 }
 
 pub fn lwe_keygen(params: &LweParams, rng: &mut Rng) -> LweSecretKey {
@@ -168,7 +218,11 @@ pub fn lwe_encrypt_value(
         value,
         params.q,
     );
-    LweCiphertext { a, b }
+    LweCiphertext {
+        a,
+        b,
+        params_id: params.id(),
+    }
 }
 
 /// Encrypt a single bit.
@@ -178,8 +232,15 @@ pub fn lwe_encrypt(params: &LweParams, sk: &LweSecretKey, bit: u8, rng: &mut Rng
     lwe_encrypt_value(params, sk, value, rng)
 }
 
-/// Phase v = b - <a, s> = e + delta*m (still encoded).
+/// Phase v = b - <a, s> = e + delta*m (still encoded). Panics if the
+/// ciphertext was not made under `params` — decryption goes through
+/// here, so a cross-parameter read fails loudly.
 pub fn lwe_phase(params: &LweParams, sk: &LweSecretKey, ct: &LweCiphertext) -> u64 {
+    assert_eq!(
+        ct.params_id,
+        params.id(),
+        "LWE ciphertext was not made under these parameters"
+    );
     submod(ct.b, inner_phase(&ct.a, &sk.s, params.q), params.q)
 }
 
@@ -228,6 +289,16 @@ pub fn lwe_noise_estimate(
 /// noises add.
 pub fn lwe_add(params: &LweParams, x: &LweCiphertext, y: &LweCiphertext) -> LweCiphertext {
     assert_eq!(x.a.len(), y.a.len(), "dimension mismatch");
+    assert_eq!(
+        x.params_id,
+        params.id(),
+        "LWE ciphertext was not made under these parameters"
+    );
+    assert_eq!(
+        y.params_id,
+        params.id(),
+        "LWE ciphertext was not made under these parameters"
+    );
     LweCiphertext {
         a: x.a
             .iter()
@@ -235,16 +306,23 @@ pub fn lwe_add(params: &LweParams, x: &LweCiphertext, y: &LweCiphertext) -> LweC
             .map(|(&u, &v)| addmod(u, v, params.q))
             .collect(),
         b: addmod(x.b, y.b, params.q),
+        params_id: params.id(),
     }
 }
 
 /// Homomorphic plaintext scalar multiplication. Noise scales by |k|;
 /// the bit scales by k mod 2.
 pub fn lwe_scalar_mul(params: &LweParams, x: &LweCiphertext, k: i64) -> LweCiphertext {
+    assert_eq!(
+        x.params_id,
+        params.id(),
+        "LWE ciphertext was not made under these parameters"
+    );
     let kk = signed_mod(k, params.q);
     LweCiphertext {
         a: x.a.iter().map(|&u| mulmod(u, kk, params.q)).collect(),
         b: mulmod(x.b, kk, params.q),
+        params_id: x.params_id,
     }
 }
 
@@ -306,7 +384,16 @@ pub fn extract_lwe_ciphertext(ct: &RlweCiphertext) -> LweCiphertext {
     for i in 1..n {
         a[i] = negmod(ct.a[n - i], q);
     }
-    LweCiphertext { a, b: ct.b[0] }
+    LweCiphertext {
+        a,
+        b: ct.b[0],
+        // The extracted sample lives at dimension n over the ring
+        // ciphertext's own modulus with the LWE layer's sigma — the
+        // stamp records exactly that, so reading it under the
+        // standard LWE params (v1 modulus) is rejected if the ring
+        // ciphertext came from a different field.
+        params_id: LweParams::id_of(n, q, 3.2),
+    }
 }
 
 /// Re-export helper so callers can build an RLWE message polynomial
@@ -342,8 +429,8 @@ pub fn constant_bit_poly(params: &RlweParams, bit: u8) -> Poly {
 /// prediction; the prediction is a claim the tests check, not a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GadgetParams {
-    pub base: u64,
-    pub levels: usize,
+    pub(crate) base: u64,
+    pub(crate) levels: usize,
 }
 
 impl Default for GadgetParams {
@@ -364,6 +451,16 @@ impl GadgetParams {
         }
         assert!(cover >= q as u128, "B^levels must cover q for exact decomposition");
         Self { base, levels }
+    }
+
+    /// Gadget base B.
+    pub fn base(&self) -> u64 {
+        self.base
+    }
+
+    /// Gadget level count l.
+    pub fn levels(&self) -> usize {
+        self.levels
     }
 }
 
@@ -394,24 +491,62 @@ pub fn gadget_decompose(x: u64, gadget: &GadgetParams) -> Vec<u64> {
 /// raw value s'_i * B^j. Entries are indexed [i][j].
 #[derive(Clone, Debug)]
 pub struct KeySwitchKey {
-    pub entries: Vec<Vec<LweCiphertext>>,
-    pub gadget: GadgetParams,
+    pub(crate) entries: Vec<Vec<LweCiphertext>>,
+    pub(crate) gadget: GadgetParams,
     /// Dimension of the source secret (length of the input `a` vector).
-    pub n_in: usize,
+    pub(crate) n_in: usize,
     /// Dimension of the target secret (length of the output `a` vector).
-    pub n_out: usize,
+    pub(crate) n_out: usize,
+    /// Identity of the target parameters the entries were encrypted
+    /// under (SOL-UMBRA-01): `key_switch` refuses a key whose recorded
+    /// target does not match the parameters it is handed.
+    pub(crate) target_params_id: u64,
+    /// Identity of the source parameters the input ciphertext must
+    /// carry (REVERIFY-2, SOL-UMBRA-01): `key_switch` reads the input
+    /// coefficients under the source modulus, so a same-dimension
+    /// ciphertext stamped with another set's identity — e.g. one
+    /// extracted from a v2 ring ciphertext — is refused here, before
+    /// any switching arithmetic.
+    pub(crate) source_params_id: u64,
+}
+
+impl KeySwitchKey {
+    pub fn gadget(&self) -> &GadgetParams {
+        &self.gadget
+    }
+
+    /// Dimension of the source secret.
+    pub fn n_in(&self) -> usize {
+        self.n_in
+    }
+
+    /// Dimension of the target secret.
+    pub fn n_out(&self) -> usize {
+        self.n_out
+    }
+
+    /// Identity of the target parameters this key switches into.
+    pub fn target_params_id(&self) -> u64 {
+        self.target_params_id
+    }
 }
 
 /// Generate a key-switching key from `source_sk` to `target_sk`.
 /// The source secret's coefficients are ternary (-1/0/1), so each
 /// encrypted value s'_i * B^j is 0 or +-B^j (mod q).
 pub fn key_switch_keygen(
+    source_params: &LweParams,
     source_sk: &LweSecretKey,
     target_params: &LweParams,
     target_sk: &LweSecretKey,
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> KeySwitchKey {
+    assert_eq!(
+        source_sk.s.len(),
+        source_params.n,
+        "source secret dimension != source parameters"
+    );
     let q = target_params.q;
     let mut power = 1u64;
     let mut powers = Vec::with_capacity(gadget.levels);
@@ -437,6 +572,8 @@ pub fn key_switch_keygen(
         gadget: *gadget,
         n_in: source_sk.s.len(),
         n_out: target_params.n,
+        target_params_id: target_params.id(),
+        source_params_id: source_params.id(),
     }
 }
 
@@ -491,10 +628,20 @@ pub fn key_switch(
 ) -> LweCiphertext {
     assert_eq!(ct.a.len(), ksk.n_in, "ciphertext dimension != key source dimension");
     assert_eq!(target_params.n, ksk.n_out, "params dimension != key target dimension");
+    assert_eq!(
+        ksk.target_params_id,
+        target_params.id(),
+        "key-switching key was generated for different target parameters"
+    );
+    assert_eq!(
+        ct.params_id, ksk.source_params_id,
+        "ciphertext was not made under the key-switching key's source parameters"
+    );
     check_ksk_shape(ksk);
     let mut acc = LweCiphertext {
         a: vec![0u64; ksk.n_out],
         b: ct.b,
+        params_id: target_params.id(),
     };
     for (i, &ai) in ct.a.iter().enumerate() {
         if ai == 0 {
@@ -647,7 +794,7 @@ mod tests {
         let src_sk = lwe_keygen(&src_params, &mut rng);
         let tgt_params = LweParams::new(512);
         let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
-        let ksk = key_switch_keygen(&src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
+        let ksk = key_switch_keygen(&src_params, &src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
         (src_params, src_sk, tgt_params, tgt_sk, ksk, rng)
     }
 
@@ -714,6 +861,7 @@ mod tests {
         let probe_ct = rlwe::encrypt(&rlwe_params, &backend, &rlwe_sk, &[0u8; 8], &mut rng);
         let (_, extracted_sk, _) = extract_lwe_sample(&rlwe_params, &rlwe_sk, &probe_ct);
         let ksk = key_switch_keygen(
+            &LweParams::new(rlwe_params.n()),
             &extracted_sk,
             &tgt_params,
             &tgt_sk,

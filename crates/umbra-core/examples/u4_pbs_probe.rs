@@ -6,7 +6,7 @@
 use std::time::Instant;
 use umbra_core::lwe::{lwe_decrypt, lwe_keygen, lwe_noise_estimate};
 use umbra_core::ntt::CpuNtt;
-use umbra_core::params::{LatticeParams, RlweParams};
+use umbra_core::params::RlweParams;
 use umbra_core::pbs::{
     external_product, lut_identity, lut_not, lwe_encrypt_pbs_bit, pbs_keygen, programmable_bootstrap,
     rgsw_encrypt_scalar,
@@ -85,7 +85,7 @@ fn main() {
             println!(
                 "pbs {name}({bit}) -> {got} (expected {expected}), final noise {noise} \
                  ({:.4}% of q/4 budget), wall {dt:?}",
-                100.0 * noise as f64 / (tgt_params.q / 4) as f64
+                100.0 * noise as f64 / (tgt_params.q() / 4) as f64
             );
             assert_eq!(got, expected);
         }
