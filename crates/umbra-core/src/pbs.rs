@@ -76,6 +76,14 @@ pub fn rgsw_encrypt_scalar<B: NttBackend>(
 /// 2N (X^N = −1, so X has order 2N). Exact — no noise is added.
 pub fn poly_monomial_mul(p: &Poly, exp: i64) -> Poly {
     let n = p.len();
+    // An empty polynomial is constructible (Poly::new(vec![], q));
+    // probe-verified on main it died here with a bare
+    // remainder-by-zero panic from rem_euclid(2 * 0) that named no
+    // precondition. Name it.
+    assert!(
+        n >= 1,
+        "monomial rotation needs a non-empty polynomial, got length 0"
+    );
     let q = p.q();
     let mut e = exp.rem_euclid(2 * n as i64);
     let mut negate = false;
@@ -104,6 +112,21 @@ pub fn poly_monomial_mul(p: &Poly, exp: i64) -> Poly {
 
 /// Multiply an RLWE ciphertext by X^exp (both components).
 pub fn ct_monomial_mul(ct: &RlweCiphertext, exp: i64) -> RlweCiphertext {
+    // RlweCiphertext's fields are pub, so a literal can pair
+    // components of different lengths or moduli; probe-verified on
+    // main, rotating such a ciphertext returned the mismatched pair
+    // silently, carrying the original params_id as if well-formed.
+    // Judge the pair before rotating either component.
+    assert_eq!(
+        ct.a.len(),
+        ct.b.len(),
+        "ciphertext components must have the same length for monomial rotation"
+    );
+    assert_eq!(
+        ct.a.q(),
+        ct.b.q(),
+        "ciphertext components must share a modulus for monomial rotation"
+    );
     RlweCiphertext {
         a: poly_monomial_mul(&ct.a, exp),
         b: poly_monomial_mul(&ct.b, exp),
@@ -606,5 +629,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "monomial rotation needs a non-empty polynomial")]
+    fn poly_monomial_mul_rejects_empty_poly() {
+        // Probe-verified on main: a bare remainder-by-zero panic from
+        // rem_euclid(2 * 0), naming no precondition.
+        let e = Poly::new(vec![], RlweParams::Q);
+        let _ = poly_monomial_mul(&e, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "ciphertext components must have the same length")]
+    fn ct_monomial_mul_rejects_mismatched_component_lengths() {
+        // Probe-verified on main: a literal ciphertext with a of
+        // length 8 and b of length 4 rotated silently and came back
+        // with the same mismatched shape under its original
+        // params_id.
+        let q = RlweParams::Q;
+        let ct = RlweCiphertext {
+            a: Poly::new(vec![1; 8], q),
+            b: Poly::new(vec![1; 4], q),
+            params_id: 0,
+        };
+        let _ = ct_monomial_mul(&ct, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "ciphertext components must share a modulus")]
+    fn ct_monomial_mul_rejects_mismatched_component_moduli() {
+        let ct = RlweCiphertext {
+            a: Poly::new(vec![1; 8], RlweParams::Q),
+            b: Poly::new(vec![1; 8], RlweParams::Q2),
+            params_id: 0,
+        };
+        let _ = ct_monomial_mul(&ct, 1);
     }
 }
