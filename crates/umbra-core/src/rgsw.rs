@@ -33,7 +33,7 @@
 use crate::lwe::{gadget_decompose, GadgetParams};
 use crate::params::{NttBackend, RlweParams};
 use crate::poly::Poly;
-use crate::rlwe::{encrypt_raw_poly, RlweCiphertext, SecretKey};
+use crate::rlwe::{encrypt_raw_poly, params_match, RlweCiphertext, SecretKey};
 use crate::rng::Rng;
 
 /// An RGSW ciphertext: `levels` pairs (z_j, w_j) as described above.
@@ -236,6 +236,62 @@ mod tests {
         let mut rng = Rng::from_seed(SEED ^ 0xE57E);
         let sk = keygen(&params, &mut rng);
         (params, backend, sk, rng)
+    }
+
+    #[test]
+    #[should_panic(expected = "external product input was not made under these parameters")]
+    fn external_product_rejects_ciphertext_from_another_set() {
+        // Before the gate: NO panic at all — the v1 ciphertext's
+        // coefficients were gadget-decomposed and recombined under
+        // v2, and the garbage result was stamped with v2's set id.
+        // The input ciphertext's params_id was never consulted: the
+        // row ciphertexts stamp the intermediates via ct_plain_mul,
+        // so the one input whose binding was dropped was ct itself.
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, crate::ParamSet::v2());
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xC2055);
+        let gadget = GadgetParams::default();
+        let sk1 = keygen(&p1, &mut rng);
+        let sk2 = keygen(&p2, &mut rng);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct1 = encrypt(&p1, &backend, &sk1, &msg, &mut rng);
+        let rgsw2 = rgsw_encrypt(
+            &p2,
+            &backend,
+            &sk2,
+            &constant_poly(&p2, 1),
+            &gadget,
+            &mut rng,
+        );
+        let _ = external_product(&p2, &backend, &ct1, &rgsw2);
+    }
+
+    #[test]
+    #[should_panic(expected = "RGSW row was not made under these parameters")]
+    fn external_product_rejects_rgsw_from_another_set() {
+        // Before the gate this was caught only incidentally, two
+        // layers down, by ct_add's id assert on an intermediate —
+        // with a message naming neither the entry point nor the
+        // offending input.
+        let p1 = RlweParams::new(1024);
+        let p2 = RlweParams::with_set(1024, crate::ParamSet::v2());
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED ^ 0xC2056);
+        let gadget = GadgetParams::default();
+        let sk1 = keygen(&p1, &mut rng);
+        let sk2 = keygen(&p2, &mut rng);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct2 = encrypt(&p2, &backend, &sk2, &msg, &mut rng);
+        let rgsw1 = rgsw_encrypt(
+            &p1,
+            &backend,
+            &sk1,
+            &constant_poly(&p1, 1),
+            &gadget,
+            &mut rng,
+        );
+        let _ = external_product(&p2, &backend, &ct2, &rgsw1);
     }
 
     #[test]

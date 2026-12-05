@@ -222,12 +222,19 @@ fn prep(
     }
     let n = params.n();
     let q = params.q();
+    assert_eq!(a.len(), n, "operand length must equal the ring degree");
+    assert_eq!(b.len(), n, "operand length must equal the ring degree");
+    assert_eq!(a.q(), q, "operand modulus must match the parameters");
+    assert_eq!(b.q(), q, "operand modulus must match the parameters");
     // Only root material is read from this reconstruction.
     // `reconstruct` uses the registered set when the trait values
     // match one exactly and an honest ad-hoc set otherwise — the
     // previous hand-rolled reconstruction silently assigned the v1
     // set to every non-v2 modulus.
     let concrete = RlweParams::reconstruct(n, q, params.primitive_root(), params.sigma());
+    // Main-side gate (defect queue): validate the rebuilt set as a
+    // whole before deriving root material from it.
+    concrete.validate();
     let psi = negacyclic_twist_root(&concrete);
     let omega = powmod(params.primitive_root(), (q - 1) / n as u64, q);
     let scalars = [
@@ -645,6 +652,23 @@ impl ResidentKey {
             n,
             q: params.q(),
         })
+    }
+
+    /// Cross-set gate for key material: flatten() drops the rows'
+    /// params_ids, so the binding is checked here, before upload —
+    /// a resident key built from another set's RGSW rows would
+    /// otherwise be indistinguishable from a correct one.
+    fn check_rgsw_set(params: &umbra_core::params::RlweParams, rgsw: &umbra_core::RgswCiphertext) {
+        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+            for (which, row) in [("z", z), ("w", w)] {
+                assert!(
+                    umbra_core::params_match(row, params),
+                    "ResidentKey: RGSW row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+                    row.params_id,
+                    params.set_id()
+                );
+            }
+        }
     }
 
     fn flatten(rgsws: &[&umbra_core::RgswCiphertext], n: usize) -> Vec<u32> {

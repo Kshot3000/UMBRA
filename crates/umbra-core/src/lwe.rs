@@ -339,6 +339,12 @@ pub fn extract_lwe_sample(
 ) -> (LweParams, LweSecretKey, LweCiphertext) {
     let n = rlwe_params.n();
     let q = rlwe_params.q();
+    assert!(
+        crate::rlwe::params_match(ct, rlwe_params),
+        "extraction: ciphertext params_id {:#x} does not match params set {:#x}",
+        ct.params_id,
+        rlwe_params.set_id()
+    );
     assert_eq!(ct.a.len(), n);
     let params = LweParams::new(n);
     // s' is the ring secret read as a signed coefficient vector.
@@ -355,6 +361,23 @@ pub fn extract_lwe_sample(
 pub fn extract_lwe_ciphertext(ct: &RlweCiphertext) -> LweCiphertext {
     let n = ct.a.len();
     let q = ct.a.q();
+    // Extraction reindexes a under a's q and reads b[0] as a residue
+    // mod that same q. The two polys' shapes are otherwise never
+    // compared (no Poly op runs here), so a literal-built ciphertext
+    // whose b has a different length or modulus would be silently
+    // mis-extracted. Gate the pair up front.
+    assert_eq!(
+        ct.b.len(),
+        n,
+        "extraction: ciphertext b dimension {} != a dimension {n}",
+        ct.b.len()
+    );
+    assert_eq!(
+        ct.b.q(),
+        q,
+        "extraction: ciphertext b modulus {} != a modulus {q}",
+        ct.b.q()
+    );
     // a'_0 = a_0; a'_i = -a_{N-i} for i >= 1 (the X^N = -1 fold).
     let mut a = vec![0u64; n];
     a[0] = ct.a[0];
@@ -561,6 +584,43 @@ pub fn key_switch_keygen(
 /// where d_ij are the gadget digits of a_i. The phase is preserved
 /// because sum_j d_ij * B^j = a_i, so the digit-weighted key material
 /// reconstructs exactly <a, s'> against the target secret.
+/// Whole-key shape gate for a key-switching key. `KeySwitchKey`'s
+/// fields are public, so a literal-built or mutated key can disagree
+/// with its own `n_in` / `n_out` / `gadget` header; the switch loop
+/// below touches entries lazily (a zero `a_i` or a zero digit skips
+/// its entry entirely), so without this up-front check a malformed
+/// entry at a skipped position is silently accepted, and one at a
+/// touched position surfaces only as an incidental index/dimension
+/// panic mid-computation. Same pattern as the whole-BSK gate in
+/// `pbs::blind_rotate`.
+fn check_ksk_shape(ksk: &KeySwitchKey) {
+    assert_eq!(
+        ksk.entries.len(),
+        ksk.n_in,
+        "key-switch key: {} entry rows, expected n_in = {}",
+        ksk.entries.len(),
+        ksk.n_in
+    );
+    for (i, row) in ksk.entries.iter().enumerate() {
+        assert_eq!(
+            row.len(),
+            ksk.gadget.levels,
+            "key-switch key: row {i} has {} entries, expected gadget levels = {}",
+            row.len(),
+            ksk.gadget.levels
+        );
+        for (j, entry) in row.iter().enumerate() {
+            assert_eq!(
+                entry.a.len(),
+                ksk.n_out,
+                "key-switch key: entry [{i}][{j}] has dimension {}, expected n_out = {}",
+                entry.a.len(),
+                ksk.n_out
+            );
+        }
+    }
+}
+
 pub fn key_switch(
     target_params: &LweParams,
     ksk: &KeySwitchKey,
@@ -577,6 +637,7 @@ pub fn key_switch(
         ct.params_id, ksk.source_params_id,
         "ciphertext was not made under the key-switching key's source parameters"
     );
+    check_ksk_shape(ksk);
     let mut acc = LweCiphertext {
         a: vec![0u64; ksk.n_out],
         b: ct.b,
@@ -818,6 +879,61 @@ mod tests {
                 "trial {trial}: extract -> switch chain lost the bit"
             );
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "key-switch key")]
+    fn key_switch_rejects_ksk_with_short_row_at_skipped_index() {
+        // Corrupt the LAST row of the KSK (drop one gadget level), then
+        // switch a ciphertext whose last a coefficient is 0: the lazy
+        // per-digit loop never touches that row, so without an up-front
+        // shape gate the malformed key is silently accepted.
+        let (src_params, src_sk, tgt_params, _tgt_sk, mut ksk, mut rng) = switch_setup();
+        ksk.entries.last_mut().unwrap().pop();
+        let mut ct = lwe_encrypt(&src_params, &src_sk, 1, &mut rng);
+        let last = ct.a.len() - 1;
+        ct.a[last] = 0;
+        let _ = key_switch(&tgt_params, &ksk, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "key-switch key")]
+    fn key_switch_rejects_ksk_entry_with_wrong_dimension() {
+        // Truncate one entry ciphertext's a vector; a ct whose digits
+        // never select that entry must still be rejected at the gate.
+        let (src_params, src_sk, tgt_params, _tgt_sk, mut ksk, mut rng) = switch_setup();
+        ksk.entries[0][0].a.pop();
+        let mut ct = lwe_encrypt(&src_params, &src_sk, 0, &mut rng);
+        ct.a[0] = 0;
+        let _ = key_switch(&tgt_params, &ksk, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "extraction")]
+    fn extraction_rejects_b_with_mismatched_modulus() {
+        // Literal-built RLWE ciphertext: a and b polys over different
+        // moduli. Extraction reindexes under a's q; b[0] is a residue
+        // mod b's q, so the extracted sample is silently meaningless
+        // unless the shape/modulus gate rejects it.
+        let q = RlweParams::Q;
+        let ct = RlweCiphertext {
+            a: Poly::new(vec![1, 2, 3, 4], q),
+            b: Poly::new(vec![5, 6, 7, 8], 1_000_000_007),
+            params_id: 0,
+        };
+        let _ = extract_lwe_ciphertext(&ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "extraction")]
+    fn extraction_rejects_b_with_mismatched_length() {
+        let q = RlweParams::Q;
+        let ct = RlweCiphertext {
+            a: Poly::new(vec![1, 2, 3, 4], q),
+            b: Poly::new(vec![5, 6], q),
+            params_id: 0,
+        };
+        let _ = extract_lwe_ciphertext(&ct);
     }
 
     #[test]

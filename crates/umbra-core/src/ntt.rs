@@ -56,6 +56,10 @@ fn bit_reverse(mut x: usize, bits: u32) -> usize {
 
 /// In-place forward cyclic NTT (Cooley-Tukey, bit-reversed input).
 pub fn ntt_forward(a: &mut [u64], params: &RlweParams) {
+    // RlweParams' fields are pub, so a struct literal bypasses the
+    // validate() in with_set; re-check here, at the trust boundary,
+    // rather than run a transform the parameters cannot support.
+    params.validate();
     let n = a.len();
     assert_eq!(n, params.n);
     let q = params.q;
@@ -88,6 +92,7 @@ pub fn ntt_forward(a: &mut [u64], params: &RlweParams) {
 /// In-place inverse cyclic NTT (Gentleman-Sande, bit-reversed output),
 /// including the N^{-1} scaling.
 pub fn ntt_inverse(a: &mut [u64], params: &RlweParams) {
+    params.validate();
     let n = a.len();
     assert_eq!(n, params.n);
     let q = params.q;
@@ -123,8 +128,17 @@ pub fn ntt_inverse(a: &mut [u64], params: &RlweParams) {
 
 /// Negacyclic product via the psi-twist described in the module docs.
 pub fn mul_ntt_negacyclic(params: &RlweParams, a: &Poly, b: &Poly) -> Poly {
+    params.validate();
     let n = params.n;
     let q = params.q;
+    // Operands are public-API values: a Poly of any length over any
+    // modulus is constructible, and indexing one of the wrong length
+    // (or reducing its coefficients under the wrong q) must fail with
+    // the contract, not an index panic or a silent mix.
+    assert_eq!(a.len(), n, "operand length must equal the ring degree");
+    assert_eq!(b.len(), n, "operand length must equal the ring degree");
+    assert_eq!(a.q(), q, "operand modulus must match the parameters");
+    assert_eq!(b.q(), q, "operand modulus must match the parameters");
     let psi = negacyclic_twist_root(params);
     let psi_inv = invmod(psi, q);
 
@@ -172,6 +186,11 @@ impl NttBackend for CpuNtt {
             params.primitive_root(),
             params.sigma(),
         );
+        // Main-side gate (defect queue): the rebuilt set is validated
+        // as a whole before it is trusted with a transform —
+        // `reconstruct` builds the set from the supplied values, so
+        // this validates those values, not a registry entry.
+        concrete.validate();
         if a.len() < 16 {
             // Tiny inputs (unit tests): naive is faster and simpler.
             let _ = concrete;
@@ -224,6 +243,100 @@ mod tests {
                 assert_eq!(fast, slow, "mismatch at N={n}");
             }
         }
+    }
+
+    // --- Unvalidated NTT precondition class (hand-built / foreign params) ---
+    //
+    // RlweParams' fields are pub, so a struct literal bypasses the
+    // validate() call in with_set; CpuNtt::poly_mul rebuilds params from
+    // an arbitrary &dyn LatticeParams the same way. The NTT entry points
+    // must reject parameters that cannot support a negacyclic NTT
+    // instead of silently returning wrong products.
+
+    fn hand_built(n: usize, q: u64, primitive_root: u64) -> RlweParams {
+        RlweParams {
+            n,
+            q,
+            primitive_root,
+            sigma: 3.2,
+            set: crate::params::ParamSet::new(99, vec![q], primitive_root, 3.2),
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "twist root must have exact order 2N")]
+    fn forward_rejects_nonprimitive_root() {
+        // primitive_root = 1: psi = 1 has order 1, not 2N. Before the fix
+        // ntt_forward ran to completion on these parameters.
+        let p = hand_built(1024, RlweParams::Q, 1);
+        let mut v = vec![0u64; 1024];
+        ntt_forward(&mut v, &p);
+    }
+
+    #[test]
+    #[should_panic(expected = "is_power_of_two")]
+    fn forward_rejects_non_power_of_two_n() {
+        let p = hand_built(1000, RlweParams::Q, RlweParams::PRIMITIVE_ROOT);
+        let mut v = vec![0u64; 1000];
+        ntt_forward(&mut v, &p);
+    }
+
+    #[test]
+    #[should_panic(expected = "2N must divide q-1")]
+    fn mul_rejects_params_where_2n_does_not_divide_q_minus_1() {
+        // q = 12289 supports 2N only up to 8192/2; at N = 4096 the
+        // exponent (q-1)/(2N) truncates and psi is not a 2N-th root.
+        let p = hand_built(4096, 12289, 11);
+        let a = Poly::new(vec![0u64; 4096], 12289);
+        let b = Poly::new(vec![0u64; 4096], 12289);
+        let _ = mul_ntt_negacyclic(&p, &a, &b);
+    }
+
+    #[test]
+    #[should_panic(expected = "operand length must equal the ring degree")]
+    fn mul_rejects_short_operand() {
+        let p = RlweParams::new(1024);
+        let a = Poly::new(vec![0u64; 512], p.q);
+        let b = Poly::new(vec![0u64; 1024], p.q);
+        let _ = mul_ntt_negacyclic(&p, &a, &b);
+    }
+
+    #[test]
+    #[should_panic(expected = "operand modulus must match the parameters")]
+    fn mul_rejects_operand_over_wrong_modulus() {
+        let p = RlweParams::new(1024);
+        let a = Poly::new(vec![0u64; 1024], RlweParams::Q2);
+        let b = Poly::new(vec![0u64; 1024], p.q);
+        let _ = mul_ntt_negacyclic(&p, &a, &b);
+    }
+
+    #[derive(Debug)]
+    struct ForeignParams;
+
+    impl LatticeParams for ForeignParams {
+        fn n(&self) -> usize {
+            1024
+        }
+        fn q(&self) -> u64 {
+            RlweParams::Q
+        }
+        fn primitive_root(&self) -> u64 {
+            1 // not a primitive root of Q at all
+        }
+        fn sigma(&self) -> f64 {
+            3.2
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "twist root must have exact order 2N")]
+    fn cpu_backend_rejects_foreign_params_with_bad_root() {
+        // CpuNtt::poly_mul rebuilds RlweParams from trait values; before
+        // the fix it never validated the rebuild and returned a silently
+        // wrong product for these parameters.
+        let a = Poly::new(vec![1u64; 1024], RlweParams::Q);
+        let b = Poly::new(vec![1u64; 1024], RlweParams::Q);
+        let _ = CpuNtt.poly_mul(&ForeignParams, &a, &b);
     }
 
     #[test]
