@@ -426,6 +426,68 @@ pub fn cuda_batch_us(
     }
 }
 
+/// Whole-key shape gate for RGSW key material consumed by this crate.
+///
+/// PR #49 closed this class for the CPU consumers (`external_product`,
+/// `blind_rotate`): an `RgswCiphertext`'s fields are public, so a
+/// literal-built or mutated key can disagree with its own gadget
+/// header. The CUDA consumers re-implement the product instead of
+/// calling the CPU path, and none of them judged the key:
+///
+/// - `gpu_external_product_batch` iterates however many rows exist
+///   against `gadget.levels` decomposition digits: a **missing row**
+///   was silently recombined away (wrong product, no error — probe on
+///   main `d58bab2`: rows 2 vs levels 3 returned a product != the
+///   correct external product), an **extra row** died as a bare
+///   index-out-of-bounds panic inside the pair loop naming no
+///   precondition.
+/// - `ResidentKey` stores `levels = rows.len()` at construction but
+///   decomposes with the key's `gadget` at run time: rows 4 vs
+///   levels 3 left the digit buffer (2·3·N u32s) shorter than the FFI
+///   read extent (2·4·N u32s) — an out-of-bounds host read inside the
+///   unsafe FFI; rows 2 vs levels 3 silently truncated the digits.
+///
+/// Judge the key once, up front, at every entry point that consumes
+/// one: rows == gadget levels, and every row component is a polynomial
+/// of the ring degree over the ring modulus. The set binding itself
+/// (`params_match`) is checked separately at the same sites, exactly
+/// as in the CPU layer. This function deliberately lives outside
+/// `#[cfg(feature = "cuda")]` so the gate is exercised by the default
+/// test suite on machines without a CUDA toolkit.
+pub fn check_rgsw_key_shape(
+    params: &umbra_core::RlweParams,
+    rgsw: &umbra_core::RgswCiphertext,
+) {
+    use umbra_core::LatticeParams;
+    let n = params.n();
+    let q = params.q();
+    assert_eq!(
+        rgsw.rows.len(),
+        rgsw.gadget.levels,
+        "RGSW key shape: {} rows, expected gadget levels = {}",
+        rgsw.rows.len(),
+        rgsw.gadget.levels
+    );
+    for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+        for (which, row) in [("z", z), ("w", w)] {
+            for (part, p) in [("a", &row.a), ("b", &row.b)] {
+                assert_eq!(
+                    p.len(),
+                    n,
+                    "RGSW key shape: row {j} ({which}.{part}) has dimension {}, expected ring degree {n}",
+                    p.len()
+                );
+                assert_eq!(
+                    p.q(),
+                    q,
+                    "RGSW key shape: row {j} ({which}.{part}) has modulus {}, expected ring modulus {q}",
+                    p.q()
+                );
+            }
+        }
+    }
+}
+
 /// GPU external product (U4 step 3): the full RGSW external product of
 /// `umbra_core::rgsw::external_product`, computed with ONE batched
 /// kernel call. The input ciphertext's two polynomials are gadget-
@@ -487,6 +549,11 @@ pub fn gpu_external_product_batch(
             );
         }
     }
+    // Whole-key shape gate: the pair loop below indexes the gadget
+    // digits by row, so a row count that disagrees with the key's own
+    // gadget header was a silent truncation (missing row) or a bare
+    // index panic (extra row). See check_rgsw_key_shape.
+    check_rgsw_key_shape(params, rgsw);
     let levels = rgsw.rows.len();
     let per_ep = 4 * levels;
     let mut pairs: Vec<(Poly, Poly)> = Vec::with_capacity(per_ep * cts.len());
@@ -642,6 +709,10 @@ impl ResidentKey {
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
         Self::check_rgsw_set(params, rgsw);
+        // The workspace stores levels = rows.len() here but decomposes
+        // with rgsw.gadget at run time; the two must agree before any
+        // buffer extent is derived from either. See check_rgsw_key_shape.
+        check_rgsw_key_shape(params, rgsw);
         let flat = Self::flatten(&[rgsw], params.n());
         Self::create(params, flat, rgsw.rows.len(), 1, rgsw.gadget)
     }
@@ -655,11 +726,29 @@ impl ResidentKey {
         bsk: &umbra_core::pbs::BootstrappingKey,
     ) -> Result<Self, CudaError> {
         use umbra_core::params::LatticeParams;
+        assert_eq!(
+            bsk.plus.len(),
+            bsk.minus.len(),
+            "ResidentKey: BSK plus/minus dimension mismatch ({} vs {})",
+            bsk.plus.len(),
+            bsk.minus.len()
+        );
         let mut all: Vec<&umbra_core::RgswCiphertext> = Vec::with_capacity(bsk.plus.len() * 2);
         all.extend(bsk.plus.iter());
         all.extend(bsk.minus.iter());
         for rg in &all {
             Self::check_rgsw_set(params, rg);
+            check_rgsw_key_shape(params, rg);
+            // The flat device layout strides every entry by the first
+            // entry's row count, so all entries must share the key's
+            // gadget (the shape gate above then makes their row counts
+            // uniform too). A mixed key would otherwise be uploaded
+            // into a layout it does not fit, silently.
+            assert_eq!(
+                rg.gadget, bsk.gadget,
+                "ResidentKey: BSK entry gadget {:?} does not match the key gadget {:?}",
+                rg.gadget, bsk.gadget
+            );
         }
         let levels = bsk.plus.first().map(|r| r.rows.len()).unwrap_or(0);
         let flat = Self::flatten(&all, params.n());
@@ -702,6 +791,11 @@ impl ResidentKey {
         ct: &umbra_core::RlweCiphertext,
     ) -> Result<umbra_core::RlweCiphertext, CudaError> {
         use umbra_core::params::LatticeParams;
+        assert!(
+            index < self.rgsw_count,
+            "ResidentKey::external_product_at: index {index} out of range for {} resident RGSWs",
+            self.rgsw_count
+        );
         assert!(
             umbra_core::params_match(ct, params),
             "ResidentKey::external_product_at: ciphertext belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
@@ -898,6 +992,61 @@ mod tests {
             CudaBackend::default().poly_mul(&params, &a, &b),
             CpuNtt.poly_mul(&params, &a, &b)
         );
+    }
+
+    fn valid_rgsw() -> (RlweParams, umbra_core::RgswCiphertext) {
+        let params = RlweParams::new(1024);
+        let gadget = umbra_core::GadgetParams::default();
+        let mut rng = Rng::from_seed(0x00DB_1ADE_0000_000A);
+        let sk = umbra_core::keygen(&params, &mut rng);
+        let mu = umbra_core::constant_poly(&params, 1);
+        let rgsw = umbra_core::rgsw_encrypt(&params, &CpuNtt, &sk, &mu, &gadget, &mut rng);
+        (params, rgsw)
+    }
+
+    #[test]
+    fn rgsw_key_shape_accepts_valid_key() {
+        let (params, rgsw) = valid_rgsw();
+        check_rgsw_key_shape(&params, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "RGSW key shape: 2 rows, expected gadget levels = 3")]
+    fn rgsw_key_shape_rejects_missing_row() {
+        // Previously silent on the GPU consumers: the batch path
+        // recombined from fewer levels (wrong product, no error) and
+        // the resident path silently truncated the digit buffer.
+        let (params, mut rgsw) = valid_rgsw();
+        rgsw.rows.pop();
+        check_rgsw_key_shape(&params, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "RGSW key shape: 4 rows, expected gadget levels = 3")]
+    fn rgsw_key_shape_rejects_extra_row() {
+        // Previously a bare index-out-of-bounds panic in the batch pair
+        // loop, and an out-of-bounds digit-buffer read in the resident
+        // FFI (buffer 2*3*N u32s vs read extent 2*4*N).
+        let (params, mut rgsw) = valid_rgsw();
+        let extra = rgsw.rows[0].clone();
+        rgsw.rows.push(extra);
+        check_rgsw_key_shape(&params, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "has dimension 512, expected ring degree 1024")]
+    fn rgsw_key_shape_rejects_short_row_component() {
+        let (params, mut rgsw) = valid_rgsw();
+        rgsw.rows[0].0.a = Poly::new(vec![0u64; 512], params.q());
+        check_rgsw_key_shape(&params, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "expected ring modulus")]
+    fn rgsw_key_shape_rejects_foreign_modulus_component() {
+        let (params, mut rgsw) = valid_rgsw();
+        rgsw.rows[1].1.b = Poly::new(vec![0u64; 1024], 2_147_483_647);
+        check_rgsw_key_shape(&params, &rgsw);
     }
 
     #[cfg(feature = "cuda")]
