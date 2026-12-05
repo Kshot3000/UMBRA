@@ -312,6 +312,16 @@ pub fn extract_lwe_ciphertext(ct: &RlweCiphertext) -> LweCiphertext {
 /// Re-export helper so callers can build an RLWE message polynomial
 /// without reaching into the packer themselves.
 pub fn constant_bit_poly(params: &RlweParams, bit: u8) -> Poly {
+    // The name is the contract: this builds the message polynomial
+    // for ONE bit. Probe-verified on main: bit = 2 silently built a
+    // coefficient-2 polynomial, and a hand-built params instance
+    // (pub fields bypass with_set) was never judged — n = 0 died with
+    // a bare index panic. Judge both here.
+    params.validate();
+    assert!(
+        bit <= 1,
+        "constant_bit_poly builds a bit polynomial, got bit = {bit}"
+    );
     let mut coeffs = vec![0u64; params.n()];
     coeffs[0] = bit as u64;
     Poly::new(coeffs, params.q())
@@ -802,5 +812,27 @@ mod tests {
             let (lwe_params, lwe_sk, lwe_ct) = extract_lwe_sample(&rlwe_params, &rlwe_sk, &ct);
             assert_eq!(lwe_decrypt(&lwe_params, &lwe_sk, &lwe_ct), bit);
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "constant_bit_poly builds a bit polynomial")]
+    fn constant_bit_poly_rejects_non_bit() {
+        // Probe-verified on main: bit = 2 silently built a
+        // coefficient-2 polynomial under a name that promises a bit.
+        let p = RlweParams::new(1024);
+        let _ = constant_bit_poly(&p, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus desynced from parameter set")]
+    fn constant_bit_poly_rejects_hand_built_foreign_params() {
+        let bad = RlweParams {
+            n: 1024,
+            q: 101,
+            primitive_root: 2,
+            sigma: 3.2,
+            set: crate::ParamSet::v1(),
+        };
+        let _ = constant_bit_poly(&bad, 1);
     }
 }

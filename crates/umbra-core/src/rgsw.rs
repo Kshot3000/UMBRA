@@ -188,13 +188,34 @@ pub fn cmux<B: NttBackend>(
 /// (rotations the other way) are -X^(N-k) under the negacyclic ring;
 /// blind rotation constructs those where it needs them.
 pub fn monomial(params: &RlweParams, k: usize) -> Poly {
+    // RlweParams' fields are pub, so a struct literal bypasses the
+    // validate() in with_set; judge the parameters here, at the
+    // constructor, rather than build a polynomial over a set that
+    // cannot support it (probe-verified on main: a hand-built
+    // foreign-q instance built silently, and n = 0 died with a bare
+    // remainder-by-zero panic from the `% params.n()` below).
+    params.validate();
+    // The documented contract is 0 <= k < N. The old `k % N` wrap
+    // silently returned X^(k mod N) with the wrong sign: X^N = -1 in
+    // this ring, so monomial(N) came back as +1 (probe-verified on
+    // main) — a wrong rotation that no downstream check could see.
+    assert!(
+        k < params.n(),
+        "monomial exponent must be in [0, N), got k = {k} for N = {}",
+        params.n()
+    );
     let mut coeffs = vec![0u64; params.n()];
-    coeffs[k % params.n()] = 1;
+    coeffs[k] = 1;
     Poly::new(coeffs, params.q())
 }
 
 /// The constant polynomial c (coefficient 0 = c, rest 0).
 pub fn constant_poly(params: &RlweParams, c: u64) -> Poly {
+    // Same params gate as monomial: a hand-built n = 0 instance died
+    // here with a bare index panic, and a foreign-q instance built a
+    // polynomial over the wrong ring silently (both probe-verified
+    // on main).
+    params.validate();
     let mut coeffs = vec![0u64; params.n()];
     coeffs[0] = c % params.q();
     Poly::new(coeffs, params.q())
@@ -343,5 +364,65 @@ mod tests {
         }
         assert!(worst > 1_000, "product noise {worst} implausibly small — the product is not happening");
         assert!(worst < 10_000_000, "product noise {worst} far above the predicted band");
+    }
+
+    // --- Unvalidated monomial/constant constructor class ---
+    //
+    // monomial / constant_poly trusted their inputs entirely: the
+    // exponent was wrapped with `% N`, and the parameters (pub fields,
+    // struct-literal constructible) were never validated.
+
+    fn hand_built_foreign() -> RlweParams {
+        RlweParams {
+            n: 1024,
+            q: 101,
+            primitive_root: 2,
+            sigma: 3.2,
+            set: crate::ParamSet::v1(),
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "monomial exponent must be in [0, N)")]
+    fn monomial_rejects_exponent_at_n() {
+        // Probe-verified on main: monomial(N) returned the +1
+        // polynomial — X^N is -1 in this ring, so the wrap produced a
+        // silently wrong rotation, not an error.
+        let p = RlweParams::new(1024);
+        let _ = monomial(&p, 1024);
+    }
+
+    #[test]
+    #[should_panic(expected = "monomial exponent must be in [0, N)")]
+    fn monomial_rejects_exponent_above_n() {
+        // Probe-verified on main: monomial(N + 1) returned X^1.
+        let p = RlweParams::new(1024);
+        let _ = monomial(&p, 1025);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus desynced from parameter set")]
+    fn monomial_rejects_hand_built_foreign_params() {
+        let _ = monomial(&hand_built_foreign(), 7);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus desynced from parameter set")]
+    fn constant_poly_rejects_hand_built_foreign_params() {
+        // Probe-verified on main: this built a length-1024 polynomial
+        // over q = 101 silently; the n = 0 shape died with a bare
+        // index panic instead of naming the parameters.
+        let _ = constant_poly(&hand_built_foreign(), 7);
+    }
+
+    #[test]
+    fn monomial_and_constant_poly_positive_controls() {
+        let p = RlweParams::new(1024);
+        let m = monomial(&p, 1023);
+        assert_eq!(m[1023], 1);
+        assert_eq!(m.iter().sum::<u64>(), 1);
+        let c = constant_poly(&p, 5);
+        assert_eq!(c[0], 5);
+        assert_eq!(c.len(), 1024);
     }
 }
