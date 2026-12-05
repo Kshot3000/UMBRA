@@ -659,12 +659,12 @@ impl ResidentKey {
     /// a resident key built from another set's RGSW rows would
     /// otherwise be indistinguishable from a correct one.
     fn check_rgsw_set(params: &umbra_core::params::RlweParams, rgsw: &umbra_core::RgswCiphertext) {
-        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+        for (j, (z, w)) in rgsw.rows().iter().enumerate() {
             for (which, row) in [("z", z), ("w", w)] {
                 assert!(
                     umbra_core::params_match(row, params),
                     "ResidentKey: RGSW row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
-                    row.params_id,
+                    row.params_id(),
                     params.set_id()
                 );
             }
