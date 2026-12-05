@@ -62,6 +62,32 @@ impl RnsParams {
                 );
             }
         }
+        // Every limb must validate on its own terms before it is
+        // trusted as part of a configuration. `RlweParams` fields are
+        // public and backends rebuild instances by struct literal
+        // (CpuNtt, the CUDA prep path), so a limb can arrive with its
+        // modulus, root or sigma desynced from the parameter set it
+        // claims to belong to. Without this gate the configuration id
+        // below hashes the limb's *set* id — vouching for a set the
+        // limb does not actually carry — and `rns_poly_mul` hands the
+        // desynced limb straight to a backend. The coprime check runs
+        // first so a duplicated/noncoprime pair is still named for
+        // that defect, not for a limb's internal desync.
+        for limb in &limbs {
+            limb.validate();
+        }
+        // The combined modulus is handed out as a u64
+        // (`combined_modulus`, `crt_combine`, the recombined Poly's
+        // modulus). A configuration whose product overflows u64 must
+        // be refused here, at construction — not left to panic at
+        // first recombination, or worse, to wrap a residue into the
+        // wrong ring.
+        let combined: u128 = limbs.iter().map(|p| p.q() as u128).product();
+        assert!(
+            combined <= u64::MAX as u128,
+            "RNS combined modulus does not fit u64: \
+             product of limb moduli is {combined}"
+        );
         let mut mixed_radix_invs = Vec::with_capacity(limbs.len());
         let mut prod: u128 = 1;
         for p in &limbs {
@@ -95,7 +121,9 @@ impl RnsParams {
         self.limbs[0].n()
     }
 
-    /// Combined modulus Q = prod q_i (fits u64 at two ~30-bit limbs).
+    /// Combined modulus Q = prod q_i. `RnsParams::new` refuses any
+    /// configuration whose product does not fit u64, so the expect
+    /// below is a construction invariant, not an input assumption.
     pub fn combined_modulus(&self) -> u64 {
         self.limbs.iter().fold(1u64, |acc, p| {
             acc.checked_mul(p.q()).expect("combined modulus fits u64")
@@ -371,6 +399,51 @@ mod tests {
         let a = unchecked_params(1024, RlweParams::Q);
         let b = unchecked_params(1024, 2 * RlweParams::Q);
         let _ = RnsParams::new(vec![a, b]);
+    }
+
+    #[test]
+    #[should_panic(expected = "modulus desynced from parameter set")]
+    fn desynced_limb_is_rejected_at_construction() {
+        // A struct-literal limb carrying v2's modulus over v1's set:
+        // coprime with the genuine v1 limb, so the pair passes the
+        // coprime gate — but the configuration id would hash v1's set
+        // id for a limb that is not v1. Before the fix, construction
+        // succeeded and the desync surfaced only downstream (or, for
+        // a backend that does not rebuild-and-validate, never).
+        let good = RlweParams::new(1024);
+        let desynced = unchecked_params(1024, RlweParams::Q2);
+        let _ = RnsParams::new(vec![good, desynced]);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma desynced from parameter set")]
+    fn limb_with_desynced_sigma_is_rejected_at_construction() {
+        // Same bypass, different field: the modulus matches the set,
+        // the error width does not. A single-limb configuration is
+        // enough — no pair is needed to mint the poisoned id.
+        let mut limb = RlweParams::new(1024);
+        limb.sigma = 9.9;
+        let _ = RnsParams::new(vec![limb]);
+    }
+
+    #[test]
+    #[should_panic(expected = "combined modulus does not fit u64")]
+    fn combined_modulus_overflow_is_rejected_at_construction() {
+        // Three individually valid ~30-bit NTT limbs: each validates,
+        // they are pairwise coprime and share the degree — but their
+        // product is ~2^87, far beyond the u64 `combined_modulus`
+        // hands out. Before the fix, construction succeeded and the
+        // overflow panicked later, inside `crt_combine`.
+        // Third prime: 104857601 = 25 * 2^22 + 1, primitive root 3.
+        let third = RlweParams::with_set(
+            1024,
+            ParamSet::new(3, vec![104_857_601], 3, 3.2),
+        );
+        let _ = RnsParams::new(vec![
+            RlweParams::new(1024),
+            RlweParams::with_set(1024, ParamSet::v2()),
+            third,
+        ]);
     }
 
     #[test]
