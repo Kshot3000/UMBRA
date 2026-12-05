@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UMBRA | Eclipse Console</title><link rel="icon" href="assets/umbra-mark.svg"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <a class="brand" href="#overview"><img src="assets/umbra-mark.svg" alt=""><span>UMBRA<small>E C L I P S E &nbsp; C O N S O L E</small></span></a>
+  <div class="side-label">WORKSPACE</div>
+  <nav aria-label="Primary">
+    <button class="nav active" data-view="overview"><i>◉</i><span>Command center</span></button>
+    <button class="nav" data-view="network"><i>◇</i><span>Midnight Preview</span></button>
+    <button class="nav" data-view="setup"><i>⚙</i><span>Setup &amp; safety</span></button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="side-mini"><div class="micro">EXECUTION BOUNDARY</div><div class="side-status"><span class="dot amber"></span>Local research only</div><p>Teaching parameters. No wallet or signing service.</p></div>
+  <div class="side-bottom"><span class="status-dot"></span><span id="local-state">Connecting console</span><span class="version">v0.1</span></div>
+</aside>
+<section class="workspace">
+<header class="top"><div><span class="micro">UMBRA / OPERATOR WORKSPACE</span><h1 id="heading">Command center</h1></div><div class="top-right"><button id="network-badge" class="pill"><span class="dot amber"></span><span id="network-top">Preview · checking</span></button><button id="motion" class="pill motion" aria-pressed="false" title="Pause animation">Ⅱ <span>Motion</span></button></div></header>
+<main>
+<section id="overview" class="view active">
+  <div class="hero">
+    <div class="hero-copy"><div class="eyebrow"><span class="dot violet"></span> RING-LATTICE COMPUTE ENGINE</div><h2>Compute<br>in the <em>dark.</em></h2><p>Bring encrypted shared computation to Midnight. Monitor the local execution host, verify accelerator compatibility and inspect Preview connectivity.</p><div class="actions"><button class="primary" data-view="network">Inspect Preview ↗</button><button class="secondary" data-view="network">Inspect Preview connectivity ↗</button></div><span class="subnote">Synthetic inputs only · no on-chain submission</span></div>
+    <div class="orbit" aria-hidden="true"><div class="starfield"></div><div class="eclipse"></div><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="satellite sat1"></div><div class="satellite sat2"></div><div class="crosshair c1">+</div><div class="crosshair c2">+</div><div class="orbit-label"><span class="dot violet"></span> UMBRA // CORE</div><div class="orbit-tag">N = 2¹⁰ · RLWE</div></div>
+    <div class="hero-footer"><span><b>01</b> ENCRYPT</span><span><b>02</b> COMPUTE</span><span><b>03</b> SETTLE LOCALLY</span></div>
+  </div>
+  <article class="panel status-panel"><div class="panel-head"><div><span class="micro">EXECUTION HOST / LIVE</span><h3>Worker status</h3></div><span class="tag" id="worker-status">Idle · no daemon</span></div><div class="status-grid"><div><span>Machine</span><strong id="machine-host">—</strong></div><div><span>Execution environment</span><strong id="host-platform">—</strong></div><div><span>NVIDIA driver</span><strong id="driver-version">—</strong></div><div><span>Backend verification</span><strong id="backend-probe">Not probed</strong></div><div><span>Demo parameters</span><strong id="parameter-label">v1 · N=1024 · teaching parameters only</strong></div></div><div class="status-controls"><label>Accelerator<select id="gpu-select"><option value="">No detected GPU</option></select></label><button class="secondary" data-run="probe">Verify CUDA backend</button><span class="muted">GPU UUID pinned; exclusive-use confirmation required.</span></div></article><div class="dashboard-grid"><article class="panel"><div class="panel-head"><div><span class="micro">PHYSICAL DEVICES</span><h3>Accelerator array</h3></div><span class="tag" id="gpu-count">Detected —</span></div><div id="gpu-list" class="gpu-list"><p class="muted">Waiting for local telemetry…</p></div></article>
+  <article class="panel"><div class="panel-head"><div><span class="micro">PUBLIC CHAIN · READ ONLY</span><h3>Midnight Preview</h3></div><span class="tag amber-text" id="net-tag">Checking</span></div><div class="network-preview"><div class="chain-icon">◇</div><div><div class="micro">BEST BLOCK</div><strong id="best-block">—</strong><p id="chain-caption">Checking official RPC endpoint…</p></div></div><div class="rowline"><span>Console contract adapter</span><span class="amber-text">Not configured</span></div><div class="rowline"><span>Settlement transport</span><span class="muted">Locked</span></div><button class="text-btn" data-view="network">Open network workspace ↗</button></article></div>
+</section>
+<section id="network" class="view">
+  <div class="page-intro"><div><span class="micro">MIDNIGHT / PREVIEW</span><h2>Chain interface<span>.</span></h2><p>Public read-only connection to Midnight Preview. Local computation and on-chain settlement are deliberately separate.</p></div><button class="secondary" id="refresh-network">⟳ Refresh RPC</button></div>
+  <div class="network-grid"><article class="panel network-card"><span class="micro">OFFICIAL RPC</span><h3 id="net-chain">Midnight Preview</h3><span class="tag" id="net-status">Checking</span><div class="block-grid"><div><span>BEST BLOCK</span><strong id="net-best">—</strong></div><div><span>FINALIZED</span><strong id="net-final">—</strong></div></div><p id="network-detail" class="muted">Querying public RPC.</p><div class="rowline"><span>Probe wall time</span><strong id="rpc-latency">—</strong></div><div class="rowline"><span>Last checked</span><span id="rpc-time">—</span></div><p class="hash" id="final-hash">Finalized hash: —</p></article><article class="panel network-card"><span class="micro">CONNECTION PROFILE</span><h3>Preview only</h3><label>Node RPC<code>https://rpc.preview.midnight.network</code></label><label>Indexer GraphQL<code>https://indexer.preview.midnight.network/api/v4/graphql</code></label><p class="muted">The console queries RPC chain identity and headers. Indexer URL is provided for Muse's future adapter, not queried by this console.</p><a target="_blank" rel="noreferrer" href="https://docs.midnight.network/relnotes/network">Official network reference ↗</a></article></div>
+  
+  
+</section>
+<section id="setup" class="view">
+  <div class="page-intro"><div><span class="micro">LOCAL FIRST / SAFETY</span><h2>Operator setup<span>.</span></h2><p>Use the console on your own workstation. Run from an UMBRA checkout with the supported Rust and CUDA toolchains installed.</p></div></div>
+  <article class="panel"><h3>Environment</h3><div class="rowline"><span>Repository</span><span id="repo-path">—</span></div><div class="rowline"><span>Source commit</span><span id="repo-commit">—</span></div><div class="rowline"><span>Rust / Cargo</span><span id="cargo-state">—</span></div><div class="rowline"><span>GPU devices</span><span id="device-state">—</span></div><p class="muted">Windows users can launch the console with Start-UMBRA.ps1. For CUDA use Muse's WSL2 environment and launch from that distro.</p></article>
+  <article class="panel"><h3>Unimplemented protections</h3><ul class="requirements"><li>No production FHE security; deterministic teaching samplers.</li><li>Parameter-compatibility remediation and dual-attack review pending independent sign-off.</li><li>Placeholder Rust commitments; no threshold decryption or rotation path.</li><li>The tally contract is deployed on Preview; this console has no wallet integration or signed transaction path.</li></ul></article>
+</section>
+<section class="panel terminal"><div class="panel-head"><div><span class="micro">LOCAL JOB OUTPUT</span><h3>Execution stream</h3></div><div class="term-controls"><span class="tag" id="job-status">Idle</span><button class="text-btn" id="stop-job" disabled>Stop</button><button class="text-btn" id="export-log-bottom">Export</button></div></div><div id="job-info" class="muted">No command running.</div><pre id="terminal" aria-label="Command output" tabindex="0"><span class="muted">Awaiting local operator action.</span></pre><div class="terminal-bottom"><span><span class="dot violet"></span> localhost only</span><span id="poll-status">No fabricated telemetry</span></div></section>
+</main>
+<footer><span>UMBRA · Experimental software · Independent project for Midnight · kshot</span><span id="last-updated">Local console</span></footer>
+</section>
+</div>
+<dialog id="confirm-dialog"><form method="dialog"><span class="micro">GPU EXECUTION GATE</span><h3>Run a CUDA workload?</h3><p id="confirm-copy">The selected accelerator must be free of competing workloads.</p><label class="check"><input type="checkbox" id="gpu-confirm"> I have checked the GPU and obtained permission to use it.</label><div class="actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="confirm-run" value="confirm" disabled>Start benchmark</button></div></form></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
