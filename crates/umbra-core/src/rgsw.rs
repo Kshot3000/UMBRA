@@ -127,6 +127,58 @@ fn zero_ct(params: &RlweParams) -> RlweCiphertext {
     }
 }
 
+/// Whole-key shape gate for an RGSW ciphertext. `RgswCiphertext`'s
+/// fields are public, so a literal-built or mutated key can disagree
+/// with its own `gadget` header or carry row components of the wrong
+/// dimension/modulus. Consumers touch rows lazily or partially — the
+/// external product iterates however many rows exist (a missing row
+/// is silently recombined away, an extra row is an incidental index
+/// panic), and blind rotation skips a coefficient's BSK entry
+/// entirely when the switched coefficient is 0 — so without this
+/// up-front check a malformed entry at an untouched position is
+/// silently accepted, and one at a touched position surfaces only as
+/// an incidental panic deep inside polynomial multiplication. Same
+/// pattern as the whole-key gate in `lwe::key_switch` and the
+/// whole-BSK gate in `pbs::blind_rotate` (which calls this for every
+/// entry before rotating).
+pub(crate) fn check_rgsw_shape(rgsw: &RgswCiphertext, n: usize, q: u64) {
+    assert_eq!(
+        rgsw.rows.len(),
+        rgsw.gadget.levels,
+        "RGSW ciphertext: {} rows, expected gadget levels = {}",
+        rgsw.rows.len(),
+        rgsw.gadget.levels
+    );
+    for (j, (z, w)) in rgsw.rows.iter().enumerate() {
+        for (which, row) in [("z", z), ("w", w)] {
+            assert_eq!(
+                row.a.len(),
+                n,
+                "RGSW ciphertext: row {j} ({which}) a dimension {} != ring degree {n}",
+                row.a.len()
+            );
+            assert_eq!(
+                row.b.len(),
+                n,
+                "RGSW ciphertext: row {j} ({which}) b dimension {} != ring degree {n}",
+                row.b.len()
+            );
+            assert_eq!(
+                row.a.q(),
+                q,
+                "RGSW ciphertext: row {j} ({which}) a modulus {} != {q}",
+                row.a.q()
+            );
+            assert_eq!(
+                row.b.q(),
+                q,
+                "RGSW ciphertext: row {j} ({which}) b modulus {} != {q}",
+                row.b.q()
+            );
+        }
+    }
+}
+
 /// The external product ct (*) RGSW(mu): an RLWE ciphertext whose
 /// message is mu * m (polynomial product, negacyclic), where m is
 /// ct's message. See the module docs for the phase derivation.
@@ -159,6 +211,7 @@ pub fn external_product<B: NttBackend>(
             );
         }
     }
+    check_rgsw_shape(rgsw, params.n(), params.q());
     let a_digits = decompose_poly(&ct.a, &rgsw.gadget);
     let b_digits = decompose_poly(&ct.b, &rgsw.gadget);
     let mut p = zero_ct(params);
@@ -270,6 +323,53 @@ mod tests {
             &mut rng,
         );
         let _ = external_product(&p2, &backend, &ct2, &rgsw1);
+    }
+    #[test]
+
+    #[should_panic(expected = "RGSW ciphertext")]
+    fn external_product_rejects_rgsw_with_missing_row() {
+        // Drop one gadget row: the product loop iterates rows, so a
+        // truncated key is silently recombined from fewer levels and
+        // returns a wrong ciphertext with no error at all.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let mut rgsw = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        rgsw.rows.pop();
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let _ = external_product(&params, &backend, &ct, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "RGSW ciphertext")]
+    fn external_product_rejects_rgsw_with_extra_row() {
+        // Push a duplicate row: levels + 1 rows indexes one past the
+        // gadget decomposition — an incidental index panic, not a
+        // shape rejection naming the key.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let mut rgsw = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        let extra = rgsw.rows[0].clone();
+        rgsw.rows.push(extra);
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let _ = external_product(&params, &backend, &ct, &rgsw);
+    }
+
+    #[test]
+    #[should_panic(expected = "RGSW ciphertext")]
+    fn external_product_rejects_rgsw_row_with_truncated_component() {
+        // Replace one row component with a half-length polynomial
+        // (same modulus, correct set id): without an up-front shape
+        // gate this surfaces only as an incidental degree-mismatch
+        // panic inside polynomial multiplication.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams::default();
+        let mut rgsw = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+        rgsw.rows[0].0.b = Poly::new(vec![0u64; params.n() / 2], params.q());
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let _ = external_product(&params, &backend, &ct, &rgsw);
     }
 
     #[test]

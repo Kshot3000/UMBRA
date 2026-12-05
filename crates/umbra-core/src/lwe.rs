@@ -528,6 +528,22 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn lwe_encrypt_rejects_nan_sigma_params() {
+        // LweParams carries sigma in a public field with no validate()
+        // of its own; the sampler gate is what stands between a NaN
+        // written here and a silently noiseless LWE encryption.
+        let params = LweParams {
+            n: 512,
+            q: LweParams::Q,
+            sigma: f64::NAN,
+        };
+        let mut rng = Rng::from_seed(SEED);
+        let sk = lwe_keygen(&params, &mut rng);
+        let _ = lwe_encrypt(&params, &sk, 1, &mut rng);
+    }
+
+    #[test]
     fn lwe_encrypt_decrypt_roundtrip_many_trials() {
         let (params, sk, mut rng) = setup();
         assert_eq!(params.n, 512);
