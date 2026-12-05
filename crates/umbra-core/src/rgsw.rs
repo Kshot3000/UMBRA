@@ -52,6 +52,7 @@ pub fn rgsw_encrypt<B: NttBackend>(
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> RgswCiphertext {
+    crate::lwe::check_gadget_covers(gadget, params.q());
     let q = params.q();
     let mu_s = backend.poly_mul(params, mu, &sk.s);
     let mut power = 1u64;
@@ -326,6 +327,28 @@ mod tests {
     }
     #[test]
 
+    #[should_panic(expected = "gadget base must be at least 2")]
+    fn rgsw_encrypt_rejects_zero_base() {
+        // Previously silent: the power loop built [1, 0, 0, ...], so
+        // every row past the first encrypted a zero multiple of the
+        // message — a well-formed-looking RGSW key that was wrong.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams { base: 0, levels: 3 };
+        let _ = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "gadget B^levels must cover q")]
+    fn rgsw_encrypt_rejects_non_covering_gadget() {
+        // Struct-literal gadget bypassing GadgetParams::new: 2^4 = 16
+        // cannot cover the ring modulus, so the external product's
+        // decomposition of the ciphertext side dropped high digits.
+        let (params, backend, sk, mut rng) = setup();
+        let gadget = GadgetParams { base: 2, levels: 4 };
+        let _ = rgsw_encrypt(&params, &backend, &sk, &constant_poly(&params, 1), &gadget, &mut rng);
+    }
+
+    #[test]
     #[should_panic(expected = "RGSW ciphertext")]
     fn external_product_rejects_rgsw_with_missing_row() {
         // Drop one gadget row: the product loop iterates rows, so a
