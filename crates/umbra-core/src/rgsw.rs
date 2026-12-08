@@ -31,16 +31,40 @@
 //! the PBS machinery, not a security claim.
 
 use crate::lwe::{gadget_decompose, GadgetParams};
-use crate::params::{LatticeParams, NttBackend, RlweParams};
+use crate::params::{NttBackend, RlweParams};
 use crate::poly::Poly;
 use crate::rlwe::{encrypt_raw_poly, params_match, RlweCiphertext, SecretKey};
 use crate::rng::Rng;
 
 /// An RGSW ciphertext: `levels` pairs (z_j, w_j) as described above.
+/// Fields are crate-private (SOL-UMBRA-01): construction goes through
+/// `rgsw_encrypt` or `new`, which check the row count against the
+/// gadget, so a ciphertext cannot be assembled with rows and gadget
+/// disagreeing.
 #[derive(Clone, Debug)]
 pub struct RgswCiphertext {
-    pub rows: Vec<(RlweCiphertext, RlweCiphertext)>,
-    pub gadget: GadgetParams,
+    pub(crate) rows: Vec<(RlweCiphertext, RlweCiphertext)>,
+    pub(crate) gadget: GadgetParams,
+}
+
+impl RgswCiphertext {
+    pub fn new(rows: Vec<(RlweCiphertext, RlweCiphertext)>, gadget: GadgetParams) -> Self {
+        assert_eq!(
+            rows.len(),
+            gadget.levels,
+            "RGSW row count must equal the gadget level count"
+        );
+        Self { rows, gadget }
+    }
+
+    /// The (z_j, w_j) row pairs, one per gadget level.
+    pub fn rows(&self) -> &[(RlweCiphertext, RlweCiphertext)] {
+        &self.rows
+    }
+
+    pub fn gadget(&self) -> &GadgetParams {
+        &self.gadget
+    }
 }
 
 /// Encrypt the polynomial `mu` in RGSW form under `sk`.
@@ -123,7 +147,7 @@ fn zero_ct(params: &RlweParams) -> RlweCiphertext {
     RlweCiphertext {
         a: z.clone(),
         b: z,
-        params_id: params.set_id(),
+        params_id: params.identity(),
     }
 }
 
@@ -188,28 +212,26 @@ pub fn external_product<B: NttBackend>(
     ct: &RlweCiphertext,
     rgsw: &RgswCiphertext,
 ) -> RlweCiphertext {
-    // Cross-set gate: every ciphertext input must belong to params'
-    // set. The input ct's binding was the one silently dropped here
-    // — ct_plain_mul stamps the ROW's id onto the intermediates, so
-    // a foreign ct was decomposed and recombined under the wrong
-    // set and the result stamped as if it belonged (no panic, wrong
-    // ciphertext). The rows were caught only incidentally by
-    // ct_add's assert on an intermediate.
-    assert!(
-        params_match(ct, params),
-        "external_product: ciphertext belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
+    // Compatibility is enforced, not assumed (SOL-UMBRA-01): the
+    // input ciphertext and every RGSW row must have been made under
+    // exactly `params` — a cross-parameter external product panics
+    // here rather than computing across parameter sets.
+    assert_eq!(
         ct.params_id,
-        params.set_id()
+        params.identity(),
+        "external product input was not made under these parameters"
     );
-    for (j, (z, w)) in rgsw.rows.iter().enumerate() {
-        for (which, row) in [("z", z), ("w", w)] {
-            assert!(
-                params_match(row, params),
-                "external_product: RGSW row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
-                row.params_id,
-                params.set_id()
-            );
-        }
+    for (z, w) in &rgsw.rows {
+        assert_eq!(
+            z.params_id,
+            params.identity(),
+            "RGSW row was not made under these parameters"
+        );
+        assert_eq!(
+            w.params_id,
+            params.identity(),
+            "RGSW row was not made under these parameters"
+        );
     }
     check_rgsw_shape(rgsw, params.n(), params.q());
     let a_digits = decompose_poly(&ct.a, &rgsw.gadget);
@@ -270,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "belongs to parameter set")]
+    #[should_panic(expected = "external product input was not made under these parameters")]
     fn external_product_rejects_ciphertext_from_another_set() {
         // Before the gate: NO panic at all — the v1 ciphertext's
         // coefficients were gadget-decomposed and recombined under
@@ -299,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "belongs to parameter set")]
+    #[should_panic(expected = "RGSW row was not made under these parameters")]
     fn external_product_rejects_rgsw_from_another_set() {
         // Before the gate this was caught only incidentally, two
         // layers down, by ct_add's id assert on an intermediate —

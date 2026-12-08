@@ -132,9 +132,9 @@ fn main() {
 
         // Deterministic inputs.
         let mut rng = Rng::from_seed(SEED ^ n as u64);
-        let base: Vec<u64> = (0..n).map(|_| rng.next_u64() % params.q).collect();
-        let a = Poly::new(base.clone(), params.q);
-        let b = Poly::new(base.iter().map(|c| (c * 7 + 13) % params.q).collect(), params.q);
+        let base: Vec<u64> = (0..n).map(|_| rng.next_u64() % params.q()).collect();
+        let a = Poly::new(base.clone(), params.q());
+        let b = Poly::new(base.iter().map(|c| (c * 7 + 13) % params.q()).collect(), params.q());
 
         // --- correctness gates (before any timing) ---
         {
@@ -153,7 +153,7 @@ fn main() {
             );
         }
 
-        out.push_str(&format!("\nN = {n}  (q = {}, primitive root = {}, iters = {iters})\n", params.q, params.primitive_root));
+        out.push_str(&format!("\nN = {n}  (q = {}, primitive root = {}, iters = {iters})\n", params.q(), params.primitive_root()));
         out.push_str("  ---- umbra-core CPU reference (single-threaded, release) ----\n");
 
         // --- timing ---
@@ -183,7 +183,7 @@ fn main() {
              \"fwd_mean_ns\": {fm}, \"fwd_p50_ns\": {f5}, \"fwd_p95_ns\": {f9}, \
              \"inv_mean_ns\": {im}, \"inv_p50_ns\": {i5}, \"inv_p95_ns\": {i9}, \
              \"mul_mean_ns\": {mm}, \"mul_p50_ns\": {m5}, \"mul_p95_ns\": {m9}}}",
-            q = params.q,
+            q = params.q(),
             iters = iters,
             fm = fwd.0, f5 = fwd.1, f9 = fwd.2,
             im = inv.0, i5 = inv.1, i9 = inv.2,

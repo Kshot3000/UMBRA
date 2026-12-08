@@ -39,11 +39,11 @@ fn main() {
     let backend = CpuNtt;
     println!("UMBRA Phase 1 demo — CPU reference only, no GPU, no security claim");
     println!(
-        "params: N={}, q={}, sigma={}, delta={}, backend={}, selected={:?} (umbra-cuda is a stub)",
-        params.n,
-        params.q,
-        params.sigma,
-        params.q / 2,
+        "params: N={}, q={}, sigma={}, delta={}, backend={}, selected={:?} (umbra-cuda backend is feature-gated; see select_backend)",
+        params.n(),
+        params.q(),
+        params.sigma(),
+        params.q() / 2,
         backend_name(&backend),
         select_backend()
     );
@@ -64,8 +64,8 @@ fn main() {
     let commit = CommitRequest {
         job_id: "demo-silent-gavel-xor".to_string(),
         ciphertext_commitment: ciphertext_commitment(&ct_a),
-        ring_degree: params.n,
-        params_id: ct_a.params_id,
+        ring_degree: params.n(),
+        params_id: ct_a.params_id(),
     };
     println!(
         "commit: job={} ring_degree={} ct_a commitment={:#018x}",
@@ -98,7 +98,7 @@ fn main() {
     println!("bids: {bid_a} XOR {bid_b} -> decrypted {got} (expected {expected})");
     println!(
         "noise: fresh max|e|={noise_fresh}, after add max|e|={noise_sum}, decoding budget delta/2={}",
-        params.q / 4
+        params.q() / 4
     );
     assert_eq!(got, expected, "demo verification failed");
     println!("demo OK: roundtrip verified, noise well under budget");
@@ -118,7 +118,7 @@ fn main() {
     let ext_bit = lwe_decrypt(&ext_params, &ext_sk, &ext_ct);
     println!(
         "lwe: n={} bit4 {} XOR {} -> decrypted {} (expected {}) ; extracted RLWE constant bit -> {} (expected {})",
-        lwe_params.n,
+        lwe_params.n(),
         bits_a[4],
         bits_b[4],
         lwe_bit,

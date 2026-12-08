@@ -14,7 +14,7 @@ fn main() {
     let src_sk = lwe_keygen(&src_params, &mut rng);
     let tgt_params = LweParams::new(512);
     let tgt_sk = lwe_keygen(&tgt_params, &mut rng);
-    let ksk = key_switch_keygen(&src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
+    let ksk = key_switch_keygen(&src_params, &src_sk, &tgt_params, &tgt_sk, &GadgetParams::default(), &mut rng);
 
     let trials = 200;
     let mut fresh: Vec<u64> = Vec::new();
@@ -36,9 +36,9 @@ fn main() {
     println!("trials: {trials} (seeded), switch 1024 -> 512, gadget B=1024 l=3");
     println!("fresh noise:    median {f_med}  mean {f_mean:.1}  max {f_max}");
     println!("switched noise: median {s_med}  mean {s_mean:.1}  max {s_max}");
-    println!("decoding budget q/4: {}", tgt_params.q / 4);
+    println!("decoding budget q/4: {}", tgt_params.q() / 4);
     println!(
         "switched median as share of budget: {:.4}%",
-        100.0 * s_med as f64 / (tgt_params.q / 4) as f64
+        100.0 * s_med as f64 / (tgt_params.q() / 4) as f64
     );
 }

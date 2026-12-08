@@ -21,7 +21,7 @@ use crate::lwe::{
     GadgetParams, KeySwitchKey, LweCiphertext, LweParams, LweSecretKey,
 };
 use crate::modarith::{addmod, negmod};
-use crate::params::{LatticeParams, NttBackend, RlweParams};
+use crate::params::{LatticeParams, NttBackend, ParamSet, RlweParams};
 use crate::poly::Poly;
 use crate::rlwe::{self, RlweCiphertext, SecretKey as RlweSecretKey};
 use crate::rng::Rng;
@@ -173,9 +173,25 @@ pub fn lwe_encrypt_pbs_bit(
 /// evaluator ever learning s_i.
 #[derive(Clone, Debug)]
 pub struct BootstrappingKey {
-    pub plus: Vec<RgswCiphertext>,
-    pub minus: Vec<RgswCiphertext>,
-    pub gadget: GadgetParams,
+    pub(crate) plus: Vec<RgswCiphertext>,
+    pub(crate) minus: Vec<RgswCiphertext>,
+    pub(crate) gadget: GadgetParams,
+}
+
+impl BootstrappingKey {
+    /// RGSW(s_i^+) rows, one per LWE secret coefficient.
+    pub fn plus(&self) -> &[RgswCiphertext] {
+        &self.plus
+    }
+
+    /// RGSW(s_i^-) rows, one per LWE secret coefficient.
+    pub fn minus(&self) -> &[RgswCiphertext] {
+        &self.minus
+    }
+
+    pub fn gadget(&self) -> &GadgetParams {
+        &self.gadget
+    }
 }
 
 pub fn bootstrapping_keygen<B: NttBackend>(
@@ -235,31 +251,51 @@ pub fn blind_rotate<B: NttBackend>(
 ) -> RlweCiphertext {
     let n = params.n();
     let q = params.q();
-    assert_eq!(lut.len(), n, "LUT must cover the ring degree");
+    // V1-only boundary + input identity (REVERIFY-2, SOL-UMBRA-01):
+    // the LWE layer — `LweParams` and the extraction stamp — is bound
+    // to the v1 set, so PBS refuses any other ring set here instead
+    // of rotating under foreign parameters, and the input sample must
+    // carry exactly the LWE identity of its own dimension over this
+    // ring's modulus (the stamp a direct LWE encryption under
+    // `LweParams::new(dim)` carries). The input dimension is the
+    // BSK's secret dimension, not the ring degree — the two differ
+    // (512 in, 1024 ring in the standard chain). A v2-extracted
+    // sample has a plausible length and the wrong (q2) identity and
+    // is refused before any rotation arithmetic — the modulus switch
+    // below would otherwise read its coefficients under the wrong
+    // modulus.
     assert_eq!(
-        lwe_ct.a.len(),
-        bsk.plus.len(),
-        "BSK / ciphertext dimension mismatch"
+        params.set_id(),
+        ParamSet::v1().id(),
+        "programmable bootstrapping is bound to the v1 parameter set"
     );
+    assert_eq!(
+        lwe_ct.params_id,
+        LweParams::id_of(lwe_ct.a.len(), q, 3.2),
+        "input ciphertext was not made under these parameters"
+    );
+    assert_eq!(lut.len(), n, "LUT must cover the ring degree");
+    assert_eq!(lwe_ct.a.len(), bsk.plus.len(), "BSK / ciphertext dimension mismatch");
     assert_eq!(
         bsk.plus.len(),
         bsk.minus.len(),
         "BSK plus/minus dimension mismatch"
     );
-    // Cross-set gate at this entry point, not lazily inside the
-    // rotation loop: a switched coefficient of 0 skips its CMux step
-    // entirely, so a foreign BSK entry at a skipped index would
-    // never reach the external product's own gate.
-    for (i, rgsw) in bsk.plus.iter().chain(bsk.minus.iter()).enumerate() {
-        for (j, (z, w)) in rgsw.rows.iter().enumerate() {
-            for (which, row) in [("z", z), ("w", w)] {
-                assert!(
-                    crate::rlwe::params_match(row, params),
-                    "blind_rotate: BSK entry {i} row {j} ({which}) belongs to parameter set {:#x}, not the set {:#x} of the supplied params",
-                    row.params_id,
-                    params.set_id()
-                );
-            }
+    // Compatibility (SOL-UMBRA-01): every bootstrapping-key row must
+    // have been made under exactly `params` — a BSK from another
+    // parameter set is refused here, not rotated with.
+    for rgsw in bsk.plus.iter().chain(bsk.minus.iter()) {
+        for (z, w) in &rgsw.rows {
+            assert_eq!(
+                z.params_id,
+                params.identity(),
+                "bootstrapping key was not made under these parameters"
+            );
+            assert_eq!(
+                w.params_id,
+                params.identity(),
+                "bootstrapping key was not made under these parameters"
+            );
         }
     }
 
@@ -278,7 +314,7 @@ pub fn blind_rotate<B: NttBackend>(
     let mut acc = RlweCiphertext {
         a: Poly::zero(n, q),
         b: lut_poly.scalar_mul(params.delta() as i64),
-        params_id: params.set_id(),
+        params_id: params.identity(),
     };
     acc = ct_monomial_mul(&acc, -(b_sw as i64));
 
@@ -334,6 +370,13 @@ pub fn pbs_keygen<B: NttBackend>(
     gadget: &GadgetParams,
     rng: &mut Rng,
 ) -> (BootstrappingKey, KeySwitchKey) {
+    // Same v1-only boundary as `blind_rotate` (REVERIFY-2,
+    // SOL-UMBRA-01): never build a v1 target KSK for a foreign ring.
+    assert_eq!(
+        params.set_id(),
+        ParamSet::v1().id(),
+        "programmable bootstrapping is bound to the v1 parameter set"
+    );
     let bsk = bootstrapping_keygen(params, backend, ring_sk, lwe_sk, gadget, rng);
     // Extracted secret = ring secret's coefficients, centred — exactly
     // the derivation in lwe::extract_lwe_sample.
@@ -345,7 +388,7 @@ pub fn pbs_keygen<B: NttBackend>(
             .map(|&c| crate::modarith::centred(c, q))
             .collect(),
     };
-    let ksk = key_switch_keygen(&extracted_sk, target_params, target_sk, gadget, rng);
+    let ksk = key_switch_keygen(&LweParams::new(params.n()), &extracted_sk, target_params, target_sk, gadget, rng);
     (bsk, ksk)
 }
 
@@ -359,25 +402,31 @@ mod tests {
     const SEED: u64 = 0x00DB_1ADE_0000_0004;
 
     #[test]
-    #[should_panic(expected = "belongs to parameter set")]
+    #[should_panic(expected = "bootstrapping key was not made under these parameters")]
     fn blind_rotate_rejects_bsk_from_another_set() {
-        // The accumulator is stamped with params' set id by
-        // construction, so the BSK is the cross-set input blind
-        // rotation must reject at its own gate (via the external
-        // product's row check). Before the gate, rejection was
-        // incidental — ct_add's assert on an intermediate.
+        // Merge-integration note (PR #33 rebase onto the defect queue):
+        // the rotate params stay on the v1 set — blind_rotate's
+        // v1-only boundary (SOL-UMBRA-01) would otherwise refuse the
+        // call before the BSK gate is reached — and the BSK is the
+        // cross-set input: made under the v2 set, it must be rejected
+        // at blind_rotate's own BSK identity gate, not incidentally
+        // inside the rotation loop.
         let p1 = RlweParams::new(1024);
         let p2 = RlweParams::with_set(1024, crate::ParamSet::v2());
         let backend = CpuNtt;
         let mut rng = Rng::from_seed(SEED ^ 0xC2055);
         let gadget = GadgetParams::default();
-        let ring_sk1 = rlwe::keygen(&p1, &mut rng);
+        let ring_sk2 = rlwe::keygen(&p2, &mut rng);
         // Two-entry LWE secret: a two-entry BSK keeps the test small.
         let lwe_sk = LweSecretKey { s: vec![1, 0] };
-        let bsk1 = bootstrapping_keygen(&p1, &backend, &ring_sk1, &lwe_sk, &gadget, &mut rng);
-        let lwe_ct = LweCiphertext { a: vec![7, 9], b: 3 };
-        let lut = lut_identity(p2.n());
-        let _ = blind_rotate(&p2, &backend, &lwe_ct, &bsk1, &lut);
+        let bsk2 = bootstrapping_keygen(&p2, &backend, &ring_sk2, &lwe_sk, &gadget, &mut rng);
+        let lwe_ct = LweCiphertext {
+            a: vec![7, 9],
+            b: 3,
+            params_id: LweParams::id_of(2, p1.q(), 3.2),
+        };
+        let lut = lut_identity(p1.n());
+        let _ = blind_rotate(&p1, &backend, &lwe_ct, &bsk2, &lut);
     }
     #[test]
 
@@ -397,7 +446,11 @@ mod tests {
         let lwe_sk = LweSecretKey { s: vec![0, 1] };
         let mut bsk = bootstrapping_keygen(&params, &backend, &ring_sk, &lwe_sk, &gadget, &mut rng);
         bsk.plus[0].rows.pop();
-        let lwe_ct = LweCiphertext { a: vec![0, 7], b: 3 };
+        let lwe_ct = LweCiphertext {
+            a: vec![0, 7],
+            b: 3,
+            params_id: LweParams::id_of(2, params.q(), 3.2),
+        };
         let lut = lut_identity(params.n());
         let _ = blind_rotate(&params, &backend, &lwe_ct, &bsk, &lut);
     }
@@ -437,7 +490,7 @@ mod tests {
     }
 
     fn switch_ct(a: Vec<u64>, b: u64) -> LweCiphertext {
-        LweCiphertext { a, b }
+        LweCiphertext { a, b, params_id: 0 }
     }
 
     #[test]
@@ -598,6 +651,49 @@ mod tests {
             ksk,
             rng,
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "v1 parameter set")]
+    fn blind_rotate_rejects_v2_ring_params() {
+        // REVERIFY-2 (SOL-UMBRA-01): the v1-only PBS boundary is
+        // enforced at the boundary itself, before the BSK is even
+        // inspected — an empty key suffices to prove the refusal
+        // happens first.
+        let params = RlweParams::with_set(1024, ParamSet::v2());
+        let bsk = BootstrappingKey {
+            plus: vec![],
+            minus: vec![],
+            gadget: GadgetParams::default(),
+        };
+        let ct = LweCiphertext {
+            a: vec![0; 1024],
+            b: 0,
+            params_id: LweParams::id_of(1024, params.q(), 3.2),
+        };
+        let _ = blind_rotate(&params, &CpuNtt, &ct, &bsk, &lut_identity(1024));
+    }
+
+    #[test]
+    #[should_panic(expected = "not made under these parameters")]
+    fn blind_rotate_rejects_v2_extracted_input() {
+        // REVERIFY-2 (SOL-UMBRA-01): a sample extracted from a v2
+        // ring ciphertext has the v1 input's dimension but the q2
+        // identity; with a genuine v1 BSK it must be refused before
+        // the modulus switch reads its coefficients under q1.
+        let setup = pbs_setup();
+        let mut rng = Rng::from_seed(SEED ^ 0xBADD);
+        let p2 = RlweParams::with_set(1024, ParamSet::v2());
+        let sk2 = rlwe::keygen(&p2, &mut rng);
+        let ct2 = rlwe::encrypt(&p2, &CpuNtt, &sk2, &[1u8; 8], &mut rng);
+        let extracted = extract_lwe_ciphertext(&ct2);
+        let _ = blind_rotate(
+            &setup.rlwe_params,
+            &CpuNtt,
+            &extracted,
+            &setup.bsk,
+            &lut_identity(setup.rlwe_params.n()),
+        );
     }
 
     #[test]

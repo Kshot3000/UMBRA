@@ -79,6 +79,74 @@ they are stated in the README, the roadmap, and here — and any future
 production claim must close them first, with fresh estimator runs
 under commitment 2.
 
+## Remediation reassessment (2026-12-03, Sol's release audit)
+
+Sol's independent release audit returned CONDITIONAL FAIL: the
+headline measurements and all 18 estimator results passed, but
+three of this gate's MET labels rested on thinner evidence than
+their wording claimed. The remediation (see
+`docs/evidence/audit-remediation.md`) reassessed them; the honest
+record is:
+
+1. **Crypto-agility — the MET label was premature; it is now
+   supported, with a stated scope limit.** At this gate, the
+   parameter identity was the set id alone (it did not cover the
+   ring degree), `ParamSet`/`RlweParams` fields were publicly
+   mutable (a caller could desynchronise a stored id from the
+   values it named), and a mixed-ring-degree bridge job passed
+   verification and panicked inside the core layer. The remediation
+   made parameter objects immutable through their public API, widened
+   the identity to set + ring degree + every cryptographic
+   parameter, enforced compatibility across RLWE/LWE/RGSW/PBS and
+   the bridge (mixed-degree jobs are now refused with
+   `RingDegreeMismatch`, never a panic), replaced the fixed modulus
+   registry at the backend seam with honest reconstruction, and
+   demonstrated parameter swapping across RLWE, RGSW, RNS and the
+   bridge tally (tests: `crates/umbra-core/tests/param_agility.rs`,
+   `umbra-midnight`). **Scope limit:** the LWE/PBS layer remains
+   bound to the v1 modulus by construction (extraction requires the
+   shared field); it carries and enforces its own identity, but no
+   second LWE parameter set exists to swap to. Verdict: **MET for
+   the prototype, with that limit stated** — the label now stands on
+   the remediation evidence, not on this gate's original record.
+   One prospective consequence: ciphertexts are stamped with the
+   widened identity, so the demo's `params_id` and commitment values
+   differ from the U6 record for the same seeded inputs; the tally
+   total (397, exact) is unchanged.
+2. **Estimator-gated parameters — MET stands, wording corrected
+   (SOL-UMBRA-08).** Single-limb v1/v2 at N=2048/4096 also clear the
+   modelled 128-bit target under both cost models; "only at
+   N=4096" scopes to the two-limb configuration. All sets remain
+   teaching-grade, and the n=512 LWE layer used by the PBS path was
+   not among the estimated instances — no label is claimed for it
+   (see the `u5.md` remediation addendum).
+4. **Small-noise caution — reassessed (SOL-UMBRA-03).** This gate's
+   original basis ("σ = 3.2 is the value the estimator runs were
+   priced with") did not answer the commitment, which concerns
+   *relative* noise rates. The written assessment now exists
+   (`u5.md` remediation addendum): implemented sets run at
+   α ≈ 2^-28 with the dual attack priced in as the binding attack;
+   the two-limb α ≈ 2^-58 configuration is hypothetical (no
+   encryption over Q is implemented) and carries an explicit
+   justification burden before any future use. Verdict: **MET as a
+   process commitment for the implemented sets**, on the addendum's
+   evidence.
+8. **Standing watch — MET stands, review performed at this gate.**
+   The remediation included the literature check the original gate
+   recorded as "no material change found in the repo's own sources":
+   the 2024 quantum-LWE claim (Chen, ePrint 2024/555) was withdrawn
+   by its author after the Step 9 bug was found (Wu; Vidick) and
+   remains withdrawn; the dual-attack cost-model debate continues
+   (progressive-BKZ costing and BDGL overhead accounting move
+   estimates by a few bits in both directions — the reason
+   commitment 3's margin rule exists); no result found changes any
+   label in `u5.md` or requires a parameter action. The pinned
+   estimator (67e4e7d) remains the recorded basis for the step-3
+   numbers. Entered in the threat model's review log.
+
+Commitments 5, 6, 7 are unchanged: NOT implemented / NOT MET, as
+recorded above.
+
 ## What "finished product" claims, in one paragraph
 
 UMBRA today is a complete, measured FHE coprocessor prototype for

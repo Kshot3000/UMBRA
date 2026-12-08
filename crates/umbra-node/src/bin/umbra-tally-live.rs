@@ -58,7 +58,10 @@ fn main() {
     let commits: Vec<_> = cts.iter().map(|ct| commit_for(job_label, ct)).collect();
     for c in &commits {
         assert_eq!(c.ring_degree, 1024);
-        assert_eq!(c.params_id, params.set_id());
+        // Ciphertexts are stamped with the full parameter identity
+        // (SOL-UMBRA-01), not the set-level id: `commit_for` carries
+        // the stamp, so it must compare against `identity()`.
+        assert_eq!(c.params_id, params.identity());
     }
 
     // Worker: verify every commitment, then add under encryption.
@@ -107,8 +110,11 @@ fn main() {
          \"ciphertextBytesSha256\": \"{}\"}},\n  \"attestation\": \"{}\",\n  \
          \"attestationSha256\": \"{}\"\n}}\n",
         sha256_hex(job_label.as_bytes()),
-        params.set_id(),
-        params.set_id(),
+        // The manifest's paramsId is the identity the ciphertexts are
+        // stamped with (SOL-UMBRA-01) — the same value the worker
+        // attestation carries — not the set-level id.
+        params.identity(),
+        params.identity(),
         commit_entries.join(",\n"),
         settle.output_commitment,
         out_bytes.len(),

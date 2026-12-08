@@ -19,7 +19,9 @@ grid fills the GPU?
 product p from flat buffers (the single-product kernel body extracted
 into `fused_product`, shared by both entry points). Timing harness
 (`ntt_batch_bench`): buffers resident on device, batch grid launched
-back-to-back, cudaEvents; reported figure is µs per product. The timed
+back-to-back, cudaEvents; reported figure is µs per product —
+**amortized**: total batch wall time divided by the batch size, not
+a per-product latency (see "Reading these numbers honestly"). The timed
 batch replicates one product (standard throughput practice); the
 **correctness gate ran on 8 distinct random products and required
 bit-for-bit equality with CpuNtt before any timing** — it passed at
@@ -27,7 +29,7 @@ both sizes. CPU column: single-threaded CpuNtt, same machine, same run.
 
 ## Results (alien, head 01257be)
 
-| N | batch | GPU µs/product | GPU products/s | CPU products/s | throughput × |
+| N | batch | GPU µs/product (amortized) | GPU products/s | CPU products/s | throughput × |
 |---:|---:|---:|---:|---:|---:|
 | 1024 | 1 | 88.5 | 11,296 | 3,777 | 2.99× |
 | 1024 | 8 | 11.2 | 89,543 | 3,777 | 23.71× |

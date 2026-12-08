@@ -30,8 +30,8 @@ fn main() {
     for n in [1024usize, 2048, 4096] {
         let params = RlweParams::new(n);
         let mut rng = Rng::from_seed(42);
-        let a = random_poly(&mut rng, n, params.q);
-        let b = random_poly(&mut rng, n, params.q);
+        let a = random_poly(&mut rng, n, params.q());
+        let b = random_poly(&mut rng, n, params.q());
 
         // Correctness gate first — no timing counts until this passes.
         let cpu_ref = CpuNtt.poly_mul(&params, &a, &b);

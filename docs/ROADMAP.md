@@ -55,10 +55,15 @@ Done (evidence: `docs/evidence/hermes-u2.md`, `u3.md`, `u3-batch.md`,
 `u4.md` incl. the U4R resident-API section). The historical task list
 is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
 
-- ✅ Evaluation harness comparing existing CUDA FHE backends — TFHE-rs
-  (CUDA), PhantomFHE, HEonGPU — on RTX 3090 hardware: VRAM use, PBS
-  latency, NTT throughput, all against a CPU baseline from `umbra-core`
-  measured on the same machine.
+- ✅ Evaluation of existing CUDA FHE backends (attribution corrected
+  2026-12-03, SOL-UMBRA-06): **TFHE-rs (CUDA) was measured** — PBS
+  latency and batched throughput against its own CPU path on the same
+  rig (the bedrrom test rig, since retired; the Silent Gavel worker
+  sweep was measured separately on alien, one RTX 3090, LLM server
+  off). **PhantomFHE and HEonGPU were assessed and excluded without
+  benchmarking** — no PBS in PhantomFHE's scheme family, wrong scheme
+  family in HEonGPU (evidence: `docs/evidence/hermes-u2.md` §2).
+  UMBRA's own kernels were measured on alien (U3/U4/U4R evidence).
 - ✅ PBS / external-product cost profiled with measurements: the
   external product, not the standalone NTT, is the bottleneck the
   critique predicted — the measured end-to-end GPU bootstrap is
@@ -75,8 +80,11 @@ is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
 - Harden the Phase 1 traits into the real abstraction: CPU reference,
   custom CUDA kernels, and future backends interchangeable per job.
 - ✅ Parameter sets as immutable, content-addressed, versioned objects;
-  every ciphertext and commitment carries its parameter-set id.
-  (U5 steps 1, `ParamSet` v1/v2; evidence `docs/evidence/u5.md`.)
+  every ciphertext and commitment carries its parameter identity.
+  (U5 steps 1, `ParamSet` v1/v2; evidence `docs/evidence/u5.md`.
+  Immutability through the public API and the widened identity —
+  set + ring degree + every cryptographic parameter — were completed
+  in the 2026-12-03 audit remediation, SOL-UMBRA-01.)
 - ✅ RNS support: multiple ~30-bit NTT-prime limbs — second limb
   q2 = 897581057 verified prime with CRT recombination exact and the
   product gate green at every N. (U5 step 2; `crates/umbra-core/src/rns.rs`.)
@@ -84,7 +92,9 @@ is `docs/HERMES_BRIEF.md` (HERMES-U1…U3).
   outputs, classical AND quantum cost models) — recorded in
   `docs/evidence/u5.md` step 3: both sets stay teaching sets; the
   two-limb configuration clears a 128-bit target under both models
-  only at N=4096. Threat model:
+  only at N=4096 (single-limb v1/v2 also clear the modelled target
+  at N≥2048 under both models; the n=512 LWE layer was not among the
+  estimated instances — see the u5 remediation addendum). Threat model:
   `docs/LATTICE_THREAT_MODEL.md` — estimator runs include the quantum
   cost model, production sets carry margin over the minimum, and the
   cryptanalysis frontier is reviewed at every phase gate.

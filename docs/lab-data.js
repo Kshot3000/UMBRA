@@ -64,7 +64,7 @@
         {label: 'Resident · single key', us: 288.6, rate: 3465}
       ],
       headers: ['Shape','µs per external product','External products/s'], fields: ['label','us','rate'],
-      note: 'U4 Step 3 + U4R (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes, uploaded once per batch in the batched shapes. The resident row is the U4R resident-key shape (key uploaded once, buffers allocated once; sequential single-key products). U4R also measured the end-to-end GPU bootstrap at 328.2 ms/PBS (resident blind rotation + CPU extract/key-switch) vs the CPU prototype\u2019s ~1.40 s \u2014 replacing Step 3\u2019s ~158 ms derived estimate, which the measured run landed ~2.1\u00d7 slower than.'
+      note: 'U4 Step 3 + U4R (docs/evidence/u4.md): UMBRA\u2019s own GPU external product on a single RTX 3090 (alien), gated bit-for-bit against the CPU external product (\u03bc=1, \u03bc=X\u2077, batched element 0) before timing. One RGSW key = 49,152 device bytes of distinct key data. The batched shapes re-upload the key rows once per ciphertext (at E=512 that is 24 MiB of key uploads); only the resident API (last row) uploads the key once. The resident row is the U4R resident-key shape (key uploaded once, buffers allocated once; sequential single-key products). U4R also measured the end-to-end GPU bootstrap at 328.2 ms/PBS (resident blind rotation + CPU extract/key-switch) vs the CPU prototype\u2019s ~1.40 s \u2014 replacing Step 3\u2019s derived estimate, which the measured run landed ~2.1\u00d7 slower than.'
     },
     dual: {
       file: 'umbra-dual-gpu-silent-gavel-2026-12-03.csv', source: base + 'dual-gpu.md',
@@ -92,7 +92,7 @@
         {label:'128', batch:128, gpu1024:991826, gpu4096:412905, us1024:1.0, us4096:2.4, speed1024:262.61, speed4096:211.37},
         {label:'512', batch:512, gpu1024:1203273, gpu4096:491513, us1024:0.8, us4096:2.0, speed1024:318.60, speed4096:251.61}
       ],
-      headers: ['N','Batch','GPU µs/product (throughput-derived)','GPU products/s','CPU products/s (single thread)','Reported throughput multiple'],
+      headers: ['N','Batch','GPU µs/product (amortized)','GPU products/s','CPU products/s (single thread)','Reported throughput multiple'],
       note: 'U3 follow-up (01257be): one RTX 3090, device-resident buffers, cudaEvents, timed batches replicate a product; the correctness gate checked eight distinct random products at both N values. These are kernel throughput figures, not per-job latency or end-to-end PBS throughput. CPU reference is single-threaded and the N=1024 baseline varied substantially across runs.'
     },
     ntt: {

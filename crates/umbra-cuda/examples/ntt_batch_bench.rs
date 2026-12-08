@@ -28,8 +28,8 @@ fn main() {
     for n in [1024usize, 4096] {
         let params = RlweParams::new(n);
         let mut rng = Rng::from_seed(42);
-        let a = random_poly(&mut rng, n, params.q);
-        let b = random_poly(&mut rng, n, params.q);
+        let a = random_poly(&mut rng, n, params.q());
+        let b = random_poly(&mut rng, n, params.q());
 
         // CPU single-thread throughput on this product.
         for _ in 0..5 {
@@ -47,8 +47,8 @@ fn main() {
             let pairs: Vec<(Poly, Poly)> = (0..8)
                 .map(|_| {
                     (
-                        random_poly(&mut rng, n, params.q),
-                        random_poly(&mut rng, n, params.q),
+                        random_poly(&mut rng, n, params.q()),
+                        random_poly(&mut rng, n, params.q()),
                     )
                 })
                 .collect();
