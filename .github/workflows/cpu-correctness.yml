@@ -76,3 +76,41 @@ jobs:
           node --check docs/lab-data.js
           node --check docs/umbra.js
           node scripts/test_website.cjs docs
+
+  compact:
+    name: Compact contract (compile + simulator tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Compact toolchain
+        uses: midnightntwrk/setup-compact-action@0607cf2cdf94c6f6ab71fdd3cb075e8365016c26 # main, 2026
+        with:
+          # Pinned to the toolchain the Preview deployment used
+          # (docs/evidence/u6-preview.md); the npm scripts compile with
+          # +0.36.1 so a moved default cannot change the build.
+          compact-version: "0.36.1"
+
+      - name: Compile umbra-tally.compact (no proving keys)
+        run: npm run compile:fast
+
+      - name: Install contract runtime
+        run: npm ci --ignore-scripts
+
+      - name: Contract simulator tests
+        run: npm test
+
+      - name: Upload compiled contract
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: umbra-tally-managed
+          path: contracts/managed/umbra-tally/contract/
+          if-no-files-found: ignore
+          retention-days: 7

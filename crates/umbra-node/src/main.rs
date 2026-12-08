@@ -60,7 +60,7 @@ fn main() {
     let ct_a = encrypt(&params, &backend, &sk, &bits_a, &mut rng);
     let ct_b = encrypt(&params, &backend, &sk, &bits_b, &mut rng);
 
-    // Commit (hash-only, placeholder commitment — see umbra-midnight docs).
+    // Commit (hash-only SHA-256 commitment — see umbra-midnight docs).
     let commit = CommitRequest {
         job_id: "demo-silent-gavel-xor".to_string(),
         ciphertext_commitment: ciphertext_commitment(&ct_a),
@@ -68,7 +68,7 @@ fn main() {
         params_id: ct_a.params_id,
     };
     println!(
-        "commit: job={} ring_degree={} ct_a commitment={:#018x}",
+        "commit: job={} ring_degree={} ct_a commitment={}",
         commit.job_id, commit.ring_degree, commit.ciphertext_commitment
     );
 
@@ -84,7 +84,7 @@ fn main() {
         format!("worker demo, backend {}", backend_name(&backend)),
     );
     println!(
-        "settle: job={} output commitment={:#018x} attestation={:?}",
+        "settle: job={} output commitment={} attestation={:?}",
         settle.job_id, settle.output_commitment, settle.attestation
     );
 
