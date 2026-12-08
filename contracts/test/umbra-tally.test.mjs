@@ -33,7 +33,7 @@ const witnesses = {
 // party whose secret is currently in private state.
 class TallySim {
   static async create() {
-    const sim = await TallySim.create();
+    const sim = new TallySim();
     sim.contract = new Contract(witnesses);
     sim.address = sampleContractAddress();
     // Generated constructors may be sync or async depending on the
