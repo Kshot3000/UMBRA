@@ -95,6 +95,96 @@ pub fn params_match(ct: &RlweCiphertext, params: &RlweParams) -> bool {
     ct.params_id == params.identity()
 }
 
+/// Whole-secret shape gate. `SecretKey`'s field is public, so a
+/// literal-built or mutated secret can disagree with the ring it is
+/// used under. The NTT product reads only the first N coefficients
+/// of each operand, so an over-long secret was *silently truncated*
+/// to a different secret, and a secret built over another modulus
+/// was silently reinterpreted mod q (the NTT path never compares
+/// operand moduli) — decryption then returned garbage bits with no
+/// error anywhere. A short secret surfaced only as an incidental
+/// index / degree panic inside the backend. Same pattern as the
+/// whole-key gates in `lwe::key_switch` and `rgsw::external_product`.
+fn check_secret_key_shape(params: &RlweParams, sk: &SecretKey) {
+    assert_eq!(
+        sk.s.len(),
+        params.n,
+        "RLWE secret key: dimension {} != ring degree {}",
+        sk.s.len(),
+        params.n
+    );
+    assert_eq!(
+        sk.s.q(),
+        params.q,
+        "RLWE secret key: modulus {} != ring modulus {}",
+        sk.s.q(),
+        params.q
+    );
+}
+
+/// Whole-ciphertext shape gate against the ring, for the entry
+/// points that take params. An over-long `a` was silently truncated
+/// by the NTT product in `phase` (only the first N coefficients are
+/// read) while `b` decoded as if nothing were wrong — a malformed
+/// ciphertext silently mis-decoded, exactly what this module's
+/// `params_id` documentation promises never happens. The other
+/// shape mismatches surfaced only as incidental Poly panics whose
+/// existence depended on which component was wrong.
+fn check_ciphertext_shape(params: &RlweParams, ct: &RlweCiphertext) {
+    assert_eq!(
+        ct.a.len(),
+        params.n,
+        "RLWE ciphertext: a dimension {} != ring degree {}",
+        ct.a.len(),
+        params.n
+    );
+    assert_eq!(
+        ct.b.len(),
+        params.n,
+        "RLWE ciphertext: b dimension {} != ring degree {}",
+        ct.b.len(),
+        params.n
+    );
+    assert_eq!(
+        ct.a.q(),
+        params.q,
+        "RLWE ciphertext: a modulus {} != ring modulus {}",
+        ct.a.q(),
+        params.q
+    );
+    assert_eq!(
+        ct.b.q(),
+        params.q,
+        "RLWE ciphertext: b modulus {} != ring modulus {}",
+        ct.b.q(),
+        params.q
+    );
+}
+
+/// Internal-consistency gate for the params-free homomorphic ops
+/// (`ct_add`, `ct_scalar_mul`). Those ops add / scale `a` and `b`
+/// separately and never compare the two components of one
+/// ciphertext, so a ciphertext whose `a` and `b` disagree in length
+/// or modulus propagated its malformed shape under a valid
+/// `params_id` indefinitely. There is no ring to check against
+/// here — the pair can at least be checked against itself.
+fn check_ciphertext_pair_shape(ct: &RlweCiphertext) {
+    assert_eq!(
+        ct.a.len(),
+        ct.b.len(),
+        "RLWE ciphertext: a dimension {} != b dimension {}",
+        ct.a.len(),
+        ct.b.len()
+    );
+    assert_eq!(
+        ct.a.q(),
+        ct.b.q(),
+        "RLWE ciphertext: a modulus {} != b modulus {}",
+        ct.a.q(),
+        ct.b.q()
+    );
+}
+
 pub fn keygen(params: &RlweParams, rng: &mut Rng) -> SecretKey {
     let s = Poly::new(
         (0..params.n)
@@ -147,6 +237,21 @@ pub fn encrypt_raw_poly<B: NttBackend>(
     plain: &Poly,
     rng: &mut Rng,
 ) -> RlweCiphertext {
+    check_secret_key_shape(params, sk);
+    assert_eq!(
+        plain.len(),
+        params.n,
+        "RLWE plaintext: dimension {} != ring degree {}",
+        plain.len(),
+        params.n
+    );
+    assert_eq!(
+        plain.q(),
+        params.q,
+        "RLWE plaintext: modulus {} != ring modulus {}",
+        plain.q(),
+        params.q
+    );
     let a = random_uniform_poly(params, rng);
     let e = gaussian_poly(params, rng);
     let a_s = backend.poly_mul(params, &a, &sk.s);
@@ -212,6 +317,8 @@ pub fn phase<B: NttBackend>(
         ct.params_id,
         params.identity()
     );
+    check_secret_key_shape(params, sk);
+    check_ciphertext_shape(params, ct);
     let a_s = backend.poly_mul(params, &ct.a, &sk.s);
     ct.b.sub(&a_s)
 }
@@ -281,6 +388,8 @@ pub fn ct_add(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
         "ct_add across parameter sets: {:#x} vs {:#x}",
         x.params_id, y.params_id
     );
+    check_ciphertext_pair_shape(x);
+    check_ciphertext_pair_shape(y);
     RlweCiphertext {
         a: x.a.add(&y.a),
         b: x.b.add(&y.b),
@@ -291,6 +400,7 @@ pub fn ct_add(x: &RlweCiphertext, y: &RlweCiphertext) -> RlweCiphertext {
 /// Homomorphic plaintext scalar multiplication. Noise scales by |k|;
 /// the plaintext bit scales by k mod 2 (see module docs for the ±1 slack).
 pub fn ct_scalar_mul(x: &RlweCiphertext, k: i64) -> RlweCiphertext {
+    check_ciphertext_pair_shape(x);
     RlweCiphertext {
         a: x.a.scalar_mul(k),
         b: x.b.scalar_mul(k),
@@ -330,6 +440,24 @@ mod tests {
         let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
         let ct2 = encrypt(&p2, &backend, &sk2, &msg, &mut rng);
         let _ = decrypt(&p1, &backend, &sk2, &ct2);
+    }
+    #[test]
+
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn encrypt_rejects_zero_sigma_params() {
+        // End-to-end version of the silent case: RlweParams fields are
+        // public, so a zero sigma can be written straight into a params
+        // instance (CpuNtt rebuilds params exactly this way). Before
+        // the sampler gate, this encrypted with NO error term — the
+        // phase was the plaintext exactly and the secret was linearly
+        // recoverable — with no error raised anywhere.
+        let mut params = RlweParams::new(1024);
+        params.sigma = 0.0;
+        let backend = CpuNtt;
+        let mut rng = Rng::from_seed(SEED);
+        let sk = keygen(&params, &mut rng);
+        let msg = vec![1u8, 0, 1, 1];
+        let _ = encrypt(&params, &backend, &sk, &msg, &mut rng);
     }
 
     #[test]
@@ -431,5 +559,80 @@ mod tests {
         let n_tripled = noise_estimate(&params, &backend, &sk, &tripled, &m1);
         assert!(n_tripled < budget);
         assert!(n_tripled >= n_fresh, "scalar mul must not reduce noise");
+    }
+
+    #[test]
+    #[should_panic(expected = "RLWE ciphertext: a dimension")]
+    fn decrypt_rejects_ciphertext_with_overlong_a() {
+        // The NTT product reads only the first N coefficients of a,
+        // so before the shape gate this ciphertext — a valid
+        // encryption with garbage appended to a — decrypted silently
+        // as if the extra coefficients did not exist.
+        let (params, backend, sk, mut rng) = setup2();
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let mut a = ct.a.as_slice().to_vec();
+        a.extend_from_slice(&[7u64; 16]);
+        let bad = RlweCiphertext {
+            a: Poly::new(a, params.q),
+            ..ct
+        };
+        let _ = decrypt(&params, &backend, &sk, &bad);
+    }
+
+    #[test]
+    #[should_panic(expected = "RLWE secret key: dimension")]
+    fn decrypt_rejects_secret_with_overlong_s() {
+        // Same silent truncation, on the secret: the product reads
+        // only the first N coefficients of s, so an over-long secret
+        // was silently a *different* secret and decryption returned
+        // garbage bits with no error.
+        let (params, backend, sk, mut rng) = setup2();
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let ct = encrypt(&params, &backend, &sk, &msg, &mut rng);
+        let mut s = sk.s.as_slice().to_vec();
+        s.extend_from_slice(&[1u64; 16]);
+        let bad_sk = SecretKey {
+            s: Poly::new(s, params.q),
+        };
+        let _ = decrypt(&params, &backend, &bad_sk, &ct);
+    }
+
+    #[test]
+    #[should_panic(expected = "RLWE secret key: modulus")]
+    fn encrypt_rejects_secret_from_another_modulus() {
+        // The NTT path never compares operand moduli, so a secret
+        // built over Q2 was silently reinterpreted mod Q. (The naive
+        // path caught this only incidentally, via check_compat.)
+        let (params, backend, _sk, mut rng) = setup2();
+        let bad_sk = SecretKey {
+            s: Poly::new(vec![0u64; params.n], crate::RlweParams::Q2),
+        };
+        let msg: Vec<u8> = (0..64).map(|_| rng.next_below(2) as u8).collect();
+        let _ = encrypt(&params, &backend, &bad_sk, &msg, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "RLWE plaintext: dimension")]
+    fn encrypt_raw_rejects_wrong_length_plaintext() {
+        let (params, backend, sk, mut rng) = setup2();
+        let plain = Poly::new(vec![0u64; 5], params.q);
+        let _ = encrypt_raw_poly(&params, &backend, &sk, &plain, &mut rng);
+    }
+
+    #[test]
+    #[should_panic(expected = "RLWE ciphertext: a dimension")]
+    fn ct_add_rejects_internally_inconsistent_ciphertext() {
+        // ct_add adds a-to-a and b-to-b and never compared the two
+        // components of one ciphertext, so this malformed pair
+        // (a of length 8, b of length 16, same params_id on both
+        // operands) added "successfully" and propagated its shape.
+        let (params, _backend, _sk, _rng) = setup2();
+        let bad = RlweCiphertext {
+            a: Poly::new(vec![0u64; 8], params.q),
+            b: Poly::new(vec![0u64; 16], params.q),
+            params_id: params.set_id(),
+        };
+        let _ = ct_add(&bad, &bad.clone());
     }
 }

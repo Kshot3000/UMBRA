@@ -86,9 +86,14 @@ impl ParamSet {
             limbs.iter().all(|&l| l > 2),
             "every limb must be a modulus > 2"
         );
+        // The content id faithfully binds whatever sigma it is given —
+        // including a NaN, zero, or infinite one, which would make every
+        // encryption under this set noiseless or garbage-noised with no
+        // error anywhere (see `Rng::gaussian`). A set that cannot
+        // sample its error distribution must never be minted.
         assert!(
             sigma.is_finite() && sigma > 0.0,
-            "sigma must be finite and positive, got {sigma}"
+            "parameter set sigma must be finite and positive, got {sigma}"
         );
         let id = Self::content_id(version, &limbs, primitive_root, sigma);
         Self {
@@ -379,6 +384,17 @@ impl RlweParams {
             self.primitive_root, self.set.primitive_root,
             "primitive root desynced from parameter set"
         );
+        // Intrinsic sigma sanity before the sigma desync check, for
+        // the same reason as the root ordering above: a zero/NaN sigma
+        // written straight into the public fields must be rejected as
+        // the intrinsic defect it is, not as a desync from the set
+        // (which it also is). A finite positive sigma the set does not
+        // carry still fails the desync check immediately after.
+        assert!(
+            self.sigma.is_finite() && self.sigma > 0.0,
+            "sigma must be finite and positive, got {}",
+            self.sigma
+        );
         assert_eq!(
             self.sigma.to_bits(),
             self.set.sigma_bits,
@@ -455,6 +471,30 @@ impl CiphertextPacker for BinaryPacker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn param_set_rejects_nan_sigma() {
+        // Previously silent: the content id bound the NaN faithfully,
+        // minting a verifiable set whose encryptions are all noiseless.
+        let _ = ParamSet::new(99, vec![RlweParams::Q], RlweParams::PRIMITIVE_ROOT, f64::NAN);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn param_set_rejects_zero_sigma() {
+        let _ = ParamSet::new(99, vec![RlweParams::Q], RlweParams::PRIMITIVE_ROOT, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "sigma must be finite and positive")]
+    fn rlwe_params_validate_rejects_zero_sigma() {
+        // RlweParams fields are public, so a bad sigma can be written
+        // directly; validate() is the documented gate and must judge it.
+        let mut p = RlweParams::new(1024);
+        p.sigma = 0.0;
+        p.validate();
+    }
 
     #[test]
     fn all_supported_sizes_validate() {
