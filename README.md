@@ -33,6 +33,7 @@ never presented as measurements.
 | Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end ([U6](docs/evidence/u6.md)) |
 | Midnight Preview deployment | ✅ The v1 hash-only job board was **deployed to Midnight Preview (testnet)**, all five commits and the settlement landed, and the ledger was verified through the Preview indexer ([U6 live](docs/evidence/u6-preview.md)) |
 | Compact job board v2: roles + job lifecycle | ✅ Requester/worker keys derived in-circuit from a private witness, OPEN → CLOSED → SETTLED / CANCELLED lifecycle, input cap, input-set digest; compiled and simulator-tested in CI against Compact 0.36.1. **Not yet redeployed** — the Preview evidence is for v1 |
+| Eligible, unlinkable contributors | ✅ Restricted jobs accept only contributors in a registrar-managed Merkle tree; `commitEligible` proves membership without revealing which leaf and posts a per-job nullifier (one commit per job, unlinkable across jobs). Simulator-tested in CI; not yet redeployed |
 | SHA-256 ciphertext commitments | ✅ The bridge commitment is SHA-256 over the ciphertext bytes — the same `Bytes<32>` the contract stores; a test pins it to the digest recorded on Preview |
 | Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Ran on an RTX 3090 in WSL2; PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)) |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) — not implemented |
@@ -54,11 +55,11 @@ commitment-by-commitment against `docs/LATTICE_THREAT_MODEL.md`, is
   bytes on both sides, but the contract stores caller-supplied
   digests: it cannot check the hash, and it does not check what the
   worker computed — only that the assigned worker settled.
-- **Commits are open to anyone** while a job is open; the input cap
-  bounds a job but does not stop a stranger from taking a slot.
-  Contributor eligibility (e.g. a Merkle-tree allowlist with
-  nullifiers, so eligible bidders stay unlinkable) is the next
-  contract step.
+- **Eligibility has one trusted registrar.** Restricted jobs only
+  accept contributors the deployer registered (proved in zero
+  knowledge, one commit per contributor per job, unlinkable across
+  jobs), but the registrar is a single party and contributors cannot
+  yet be removed. Unrestricted jobs still accept any caller.
 - **The tally only adds.** Winner selection, bid comparison and
   reserve enforcement are not implemented; they need the PBS path
   composed into the bridge, which is future work.
@@ -119,7 +120,8 @@ crates/
   umbra-midnight/  Commit / Compute / Settle bridge (SHA-256
                    ciphertext commitments — not a ZK proof)
 contracts/
-  umbra-tally.compact  Hash-only Compact job board v2 (roles, lifecycle)
+  umbra-tally.compact  Hash-only Compact job board v2 (roles, lifecycle,
+                       eligible contributors)
   test/                Contract simulator tests (run in CI)
   live-preview/        Midnight Preview deploy + verify runner
 docs/
@@ -151,8 +153,8 @@ error σ = 3.2, binary messages encoded at delta = q/2.
   deployed to Preview: bridge worker flow, addition-only Silent Gavel
   tally demo, hash-only Compact job board (evidence: U6, U6 live), now
   with requester/worker roles and a job lifecycle (v2, CI-tested, not
-  yet redeployed). Winner selection via PBS, contributor eligibility,
-  and threshold decryption are future work, not claims.
+  yet redeployed) and ZK contributor eligibility. Winner selection via
+  PBS and threshold decryption are future work, not claims.
 
 Full detail in [`docs/ROADMAP.md`](docs/ROADMAP.md) and the critique
 in [`docs/ARCHITECTURE_CRITIQUE.md`](docs/ARCHITECTURE_CRITIQUE.md) —

@@ -117,9 +117,12 @@ Done as a prototype (evidence: `docs/evidence/u6.md`).
   yet redeployed.
 - ✅ Bridge commitments are SHA-256 over the ciphertext bytes — the
   same digest the contract stores — replacing the 64-bit placeholder.
-- Next: contributor eligibility (Merkle-tree allowlist + nullifiers,
-  so eligible bidders commit without being linkable), redeploy v2 to
-  Preview, and move the toolchain to Compact 0.37 / language 0.29.
+- ✅ Eligible, unlinkable contributors: restricted jobs accept only
+  contributors in a registrar-managed Merkle tree, proved in zero
+  knowledge with a per-job nullifier; simulator-tested in CI.
+- Next: redeploy v2 to Preview, contributor removal and a
+  non-single-party registrar, and move the toolchain to Compact 0.37 /
+  language 0.29.
 - Worker flow (in-process prototype, grown from the `umbra-node`
   demos) pulling a job, re-verifying every input commitment before
   any arithmetic, computing off-chain, and settling with an
