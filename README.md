@@ -30,7 +30,11 @@ never presented as measurements.
 | Resident external-product API + end-to-end GPU bootstrap | ✅ Measured: resident EP 288.6 µs/EP; end-to-end GPU PBS **328.2 ms/PBS** (~4.3× the CPU prototype's ~1.40 s), replacing the earlier ~158 ms derived estimate, which is retired ([U4R](docs/evidence/u4.md)) |
 | Versioned parameter sets (v1/v2) + RNS limbs with CRT recombination | ✅ Implemented, gated at every N ([U5](docs/evidence/u5.md)) |
 | Lattice-estimator runs, classical **and** quantum cost models | ✅ Recorded for v1/v2/two-limb sets ([U5](docs/evidence/u5.md)). Both single-limb sets stay **teaching sets**; the two-limb configuration clears a 128-bit target under both models **only at N=4096** |
-| Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end; the hash-only Compact job-board contract compiles with `compact 0.5.3` — **compiled, not deployed** ([U6](docs/evidence/u6.md)) |
+| Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end ([U6](docs/evidence/u6.md)) |
+| Midnight Preview deployment | ✅ The v1 hash-only job board was **deployed to Midnight Preview (testnet)**, all five commits and the settlement landed, and the ledger was verified through the Preview indexer ([U6 live](docs/evidence/u6-preview.md)) |
+| Compact job board v2: roles + job lifecycle | ✅ Requester/worker keys derived in-circuit from a private witness, OPEN → CLOSED → SETTLED / CANCELLED lifecycle, input cap, input-set digest; compiled and simulator-tested in CI against Compact 0.36.1. **Not yet redeployed** — the Preview evidence is for v1 |
+| Eligible, unlinkable contributors | ✅ Restricted jobs accept only contributors in a registrar-managed Merkle tree; `commitEligible` proves membership without revealing which leaf and posts a per-job nullifier (one commit per job, unlinkable across jobs). Simulator-tested in CI; not yet redeployed |
+| SHA-256 ciphertext commitments | ✅ The bridge commitment is SHA-256 over the ciphertext bytes — the same `Bytes<32>` the contract stores; a test pins it to the digest recorded on Preview |
 | Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Ran on an RTX 3090 in WSL2; PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)) |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) — not implemented |
 | Production samplers (CSPRNG + CDT/Knuth–Yao) | ❌ Not implemented — the Phase 1 deterministic PRNG and sampler remain; see Limits |
@@ -46,11 +50,16 @@ commitment-by-commitment against `docs/LATTICE_THREAT_MODEL.md`, is
   production set. The estimator runs say exactly which configurations
   clear which target, and the demo runs a teaching set (v1, N=1024)
   and claims no security level for it.
-- **The bridge commitment is a placeholder hash** (64-bit) and the
-  settlement attestation is an attestation, **not a proof** of correct
-  evaluation. The Compact contract stores caller-supplied 32-byte
-  digests; a production deployment must fix one real ≥256-bit hash
-  (e.g. SHA-256 over the ciphertext bytes) on both sides.
+- **The settlement attestation is an attestation, not a proof** of
+  correct evaluation. Commitments are SHA-256 over the ciphertext
+  bytes on both sides, but the contract stores caller-supplied
+  digests: it cannot check the hash, and it does not check what the
+  worker computed — only that the assigned worker settled.
+- **Eligibility has one trusted registrar.** Restricted jobs only
+  accept contributors the deployer registered (proved in zero
+  knowledge, one commit per contributor per job, unlinkable across
+  jobs), but the registrar is a single party and contributors cannot
+  yet be removed. Unrestricted jobs still accept any caller.
 - **The tally only adds.** Winner selection, bid comparison and
   reserve enforcement are not implemented; they need the PBS path
   composed into the bridge, which is future work.
@@ -75,6 +84,22 @@ cargo run -p umbra-node --bin umbra-tally-demo
                                 # -> settle, end to end
 ```
 
+Compact contract (needs the [Compact toolchain](https://docs.midnight.network/getting-started/installation)
+and Node 22+):
+
+```sh
+cd contracts
+compact update 0.36.1           # pinned toolchain (language 0.28)
+npm run compile:fast            # compile without proving keys
+npm ci && npm test              # contract simulator tests, no chain
+npm run compile                 # full compile with keys, before deploying
+```
+
+The Preview runner (`contracts/live-preview/run.mjs`) deploys the
+contract, opens a job, posts the commits from
+`cargo run -p umbra-node --bin umbra-tally-live`, settles as the
+assigned worker and verifies the ledger through the Preview indexer.
+
 GPU paths build with `--features umbra-cuda/cuda` and need a CUDA
 toolchain; the core workspace builds offline with a stock Rust
 toolchain. The standalone
@@ -92,10 +117,13 @@ crates/
                    product, GPU blind rotation / PBS path
   umbra-eval/      Backend evaluation harness
   umbra-node/      Worker demo binaries (local demos, not yet a daemon)
-  umbra-midnight/  Commit / Compute / Settle bridge (hash-only,
-                   placeholder commitment — not a ZK proof)
+  umbra-midnight/  Commit / Compute / Settle bridge (SHA-256
+                   ciphertext commitments — not a ZK proof)
 contracts/
-  umbra-tally.compact  Hash-only Compact job board (compiles; not deployed)
+  umbra-tally.compact  Hash-only Compact job board v2 (roles, lifecycle,
+                       eligible contributors)
+  test/                Contract simulator tests (run in CI)
+  live-preview/        Midnight Preview deploy + verify runner
 docs/
   ARCHITECTURE_CRITIQUE.md   Bottlenecks, RNS, threshold security,
                              verifiable execution, Midnight gaps
@@ -121,11 +149,12 @@ error σ = 3.2, binary messages encoded at delta = q/2.
 - **Phase 3 (crypto-agile abstraction)** — done except production
   samplers: versioned parameter sets, RNS limbs, and estimator runs
   under classical and quantum cost models (evidence: U5).
-- **Phase 4 (Midnight Compact bridge)** — prototype done: bridge
-  worker flow, addition-only Silent Gavel tally demo, compiled
-  hash-only Compact job board (evidence: U6). Deployment, winner
-  selection via PBS, and threshold decryption are future work, not
-  claims.
+- **Phase 4 (Midnight Compact bridge)** — prototype done and
+  deployed to Preview: bridge worker flow, addition-only Silent Gavel
+  tally demo, hash-only Compact job board (evidence: U6, U6 live), now
+  with requester/worker roles and a job lifecycle (v2, CI-tested, not
+  yet redeployed) and ZK contributor eligibility. Winner selection via
+  PBS and threshold decryption are future work, not claims.
 
 Full detail in [`docs/ROADMAP.md`](docs/ROADMAP.md) and the critique
 in [`docs/ARCHITECTURE_CRITIQUE.md`](docs/ARCHITECTURE_CRITIQUE.md) —

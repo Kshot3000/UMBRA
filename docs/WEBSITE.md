@@ -43,6 +43,8 @@ The site uses the December 3, 2026 evidence snapshot of main at `e1dd11e3a4a0f01
 - Defect-class merges (PRs #36, #39, #41, merged main `e1dd11e`): modarith u64-overflow, gadget-decomposition exactness, and BinaryPacker length contracts hardened from debug-only to release-active assertions in `umbra-core`. No benchmark dataset comes from these merges: `lab-data.js` rows are unchanged; only this snapshot pin moved.
 - `docs/evidence/dual-gpu.md`: DUAL-1 — Silent Gavel on both RTX 3090s concurrently (shown as the "Dual GPU" view): solo baselines per card and dual 4+4 / 8+8 pairs, all rates on one shared Unix-window clock, best pair 2.955 auctions/s, 4-pair mean 2.499/s, GPU 0 fade across repeats reported. The same doc files the historical dual-card NTT batch logs (2,410,901 products/s combined at N=1024 batch 512) — different units, deliberately not a lab row in the auctions/s view.
 
+`scripts/test_website.cjs` also fails on known stale status claims (for example "No deployed UMBRA Compact contract" or "Phase 2 is in progress"), requires a link to the Preview deployment evidence, and refuses any mainnet-deployment wording, so status copy cannot silently drift from the evidence again.
+
 The site deliberately does not claim a mainnet UMBRA deployment, decentralized worker network, or cryptographic security level. The one deployment it can point to is the Preview-testnet job board in `docs/evidence/u6-preview.md`. Its browser auction example evaluates synthetic integers in cleartext and never sends bids to a service.
 
 ## Visual identity / assets

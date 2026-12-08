@@ -106,8 +106,23 @@ Done as a prototype (evidence: `docs/evidence/u6.md`).
 - ✅ Compact contract storing **hash-only commitments** (Compact has
   no FHE types; ciphertexts stay off-chain), asynchronous
   commit → compute → settle job flow in `umbra-midnight`; the
-  contract (`contracts/umbra-tally.compact`) compiles with
-  `compact 0.5.3` and is **not deployed**.
+  v1 contract compiled with Compact 0.36.1 (CLI 0.5.3) and was
+  **deployed to Midnight Preview** with all commits and the
+  settlement verified through the indexer
+  (`docs/evidence/u6-preview.md`).
+- ✅ Contract v2: requester/worker roles derived in-circuit from a
+  private witness secret (not `ownPublicKey()`), OPEN → CLOSED →
+  SETTLED / CANCELLED lifecycle with an input cap, and a running
+  input-set digest per job; compiled and simulator-tested in CI. Not
+  yet redeployed.
+- ✅ Bridge commitments are SHA-256 over the ciphertext bytes — the
+  same digest the contract stores — replacing the 64-bit placeholder.
+- ✅ Eligible, unlinkable contributors: restricted jobs accept only
+  contributors in a registrar-managed Merkle tree, proved in zero
+  knowledge with a per-job nullifier; simulator-tested in CI.
+- Next: redeploy v2 to Preview, contributor removal and a
+  non-single-party registrar, and move the toolchain to Compact 0.37 /
+  language 0.29.
 - Worker flow (in-process prototype, grown from the `umbra-node`
   demos) pulling a job, re-verifying every input commitment before
   any arithmetic, computing off-chain, and settling with an
