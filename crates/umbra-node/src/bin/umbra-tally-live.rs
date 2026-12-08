@@ -5,15 +5,15 @@
 //! five contributions, same bridge calls) and emits a JSON manifest
 //! for the on-chain runner (`contracts/live-preview/run.mjs`):
 //!
-//! - one entry per contribution: the bridge placeholder commitment
-//!   (u64, SipHash — wiring only) AND the SHA-256 digest of the
-//!   serialised ciphertext bytes, which is the digest actually posted
-//!   on-chain. The U6 evidence names SHA-256 over `ciphertext_bytes`
-//!   as the real hash a deployment must fix on; this run fixes it.
+//! - one entry per contribution: the SHA-256 digest of the serialised
+//!   ciphertext bytes. Since the bridge moved off its 64-bit placeholder
+//!   hash, this one digest is both the bridge commitment the worker
+//!   re-verifies and the `Bytes<32>` the contract stores on-chain.
 //! - the settle entry: output ciphertext's SHA-256 digest and the
 //!   SHA-256 of the worker attestation string.
 //! - the on-chain job key: SHA-256 of the job label string (the
-//!   contract keys jobs by Bytes<32>; the bridge job id is the label).
+//!   contract keys jobs by Bytes<32>; the bridge job id is the label),
+//!   and the job's input cap, which the v2 contract fixes at openJob.
 //!
 //! The worker path is the bridge's own: `commit_for` for every input,
 //! `execute_job` re-verifies every commitment before adding, and the
@@ -21,17 +21,11 @@
 //! manifest is written — a manifest is only emitted for a verified
 //! off-chain run.
 
-use sha2::{Digest, Sha256};
 use umbra_core::{keygen, CpuNtt, NttBackend, RlweParams, Rng};
 use umbra_midnight::{
-    ciphertext_bytes, commit_for, decrypt_tally, execute_job, encrypt_tally, tally_max_total,
-    ComputeJob, Operation,
+    ciphertext_bytes, ciphertext_commitment, commit_for, decrypt_tally, execute_job,
+    encrypt_tally, tally_max_total, Commitment, ComputeJob, Operation,
 };
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 fn main() {
     let out_path = std::env::args()
@@ -72,7 +66,7 @@ fn main() {
             .expect("worker refused a job whose commitments verify");
     assert_eq!(
         settle.output_commitment,
-        umbra_midnight::ciphertext_commitment(&output),
+        ciphertext_commitment(&output),
         "settled commitment must recompute from the output ciphertext"
     );
 
@@ -87,13 +81,14 @@ fn main() {
         .enumerate()
         .map(|(i, (ct, c))| {
             let bytes = ciphertext_bytes(ct);
+            // The bridge commitment IS the on-chain digest.
+            assert_eq!(c.ciphertext_commitment, Commitment::sha256(&bytes));
             format!(
-                "    {{\"index\": {i}, \"value\": {}, \"bridgeCommitment\": \"{:#018x}\", \
-                 \"ciphertextBytesLen\": {}, \"ciphertextBytesSha256\": \"{}\"}}",
+                "    {{\"index\": {i}, \"value\": {}, \"ciphertextBytesLen\": {}, \
+                 \"ciphertextBytesSha256\": \"{}\"}}",
                 contributions[i],
-                c.ciphertext_commitment,
                 bytes.len(),
-                sha256_hex(&bytes)
+                c.ciphertext_commitment
             )
         })
         .collect();
@@ -101,29 +96,25 @@ fn main() {
     let manifest = format!(
         "{{\n  \"jobLabel\": \"{job_label}\",\n  \"jobIdSha256\": \"{}\",\n  \
          \"paramsId\": {},\n  \"paramsIdHex\": \"{:#018x}\",\n  \"ringDegree\": 1024,\n  \
+         \"inputCap\": {},\n  \
          \"contributions\": [76, 92, 41, 130, 58],\n  \"expectedTotal\": {expected},\n  \
          \"decryptedTotal\": {total},\n  \"commits\": [\n{}\n  ],\n  \
-         \"output\": {{\"bridgeCommitment\": \"{:#018x}\", \"ciphertextBytesLen\": {}, \
-         \"ciphertextBytesSha256\": \"{}\"}},\n  \"attestation\": \"{}\",\n  \
-         \"attestationSha256\": \"{}\"\n}}\n",
-        sha256_hex(job_label.as_bytes()),
+         \"output\": {{\"ciphertextBytesLen\": {}, \"ciphertextBytesSha256\": \"{}\"}},\n  \
+         \"attestation\": \"{}\",\n  \"attestationSha256\": \"{}\"\n}}\n",
+        Commitment::sha256(job_label.as_bytes()),
         params.set_id(),
         params.set_id(),
+        contributions.len(),
         commit_entries.join(",\n"),
-        settle.output_commitment,
         out_bytes.len(),
-        sha256_hex(&out_bytes),
+        settle.output_commitment,
         settle.attestation.replace('\\', "\\\\").replace('"', "\\\""),
-        sha256_hex(settle.attestation.as_bytes()),
+        Commitment::sha256(settle.attestation.as_bytes()),
     );
     std::fs::write(&out_path, &manifest).expect("write manifest");
     println!("job: {job_label}");
     for (i, c) in commits.iter().enumerate() {
-        println!(
-            "commit[{i}]: bridge commitment={:#018x} on-chain digest={}",
-            c.ciphertext_commitment,
-            sha256_hex(&ciphertext_bytes(&cts[i]))
-        );
+        println!("commit[{i}]: on-chain digest={}", c.ciphertext_commitment);
     }
     println!("attestation: {}", settle.attestation);
     println!("tally: 5 contributions -> decrypted total {total} (expected {expected})");
