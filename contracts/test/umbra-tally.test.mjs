@@ -6,7 +6,7 @@
 //   compact compile +0.36.1 --skip-zk umbra-tally.compact managed/umbra-tally
 // CI does exactly that in the "Compact contract" job.
 //
-// Run: node --test contracts/test/
+// Run (from contracts/): npm test
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
