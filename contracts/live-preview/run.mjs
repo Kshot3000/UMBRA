@@ -362,7 +362,7 @@ async function main() {
   results.workerKey = hex(workerPk);
   {
     const { out: tx, ms } = await timed('openJob', () =>
-      deployed.callTx.openJob(jobId, ringDegree, paramsId, inputCap, workerPk));
+      deployed.callTx.openJob(jobId, ringDegree, paramsId, inputCap, workerPk, false));
     results.steps.openJobMs = ms;
     results.openJobTxId = tx.public.txId;
     results.openJobBlockHeight = String(tx.public.blockHeight);

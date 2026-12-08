@@ -35,6 +35,14 @@ import CompactStandardLibrary;
 // * An input-set digest. Every commit folds its digest into a running
 //   hash per job, so one public 32-byte value fixes exactly which
 //   inputs, in which order, a settlement refers to.
+// * Eligible, unlinkable contributors (optional per job). A registrar
+//   (the deployer) adds contributor leaves to a Merkle tree. A job
+//   opened as `restricted` only accepts `commitEligible`, where the
+//   caller proves in zero knowledge that a leaf derived from their
+//   secret is in the tree — without revealing which leaf — and posts a
+//   per-job nullifier so each contributor commits at most once per job.
+//   Nullifiers differ across jobs, so a contributor's commits cannot be
+//   linked to each other or to their registration.
 //
 // Digest honesty: the digests here are caller-supplied SHA-256 hashes
 // of the off-chain ciphertext bytes (`ciphertext_commitment` in
@@ -60,6 +68,16 @@ export ledger commitments: Set<Bytes<32>>;
 export ledger outputs: Map<Bytes<32>, Bytes<32>>;
 export ledger attestationDigests: Map<Bytes<32>, Bytes<32>>;
 export ledger settled: Set<Bytes<32>>;
+export ledger jobRestricted: Map<Bytes<32>, Boolean>;
+export ledger registrar: Bytes<32>;
+export ledger contributors: HistoricMerkleTree<10, Bytes<32>>;
+export ledger contributorLeaves: Set<Bytes<32>>;
+export ledger nullifiers: Set<Bytes<32>>;
+
+// The deployer becomes the registrar of eligible contributors.
+constructor() {
+  registrar = disclose(registrarKey(localSecretKey()));
+}
 
 // Role keys. Separate domain tags mean a requester key can never be
 // replayed as a worker key (or vice versa) even under one secret.
@@ -71,11 +89,37 @@ export circuit workerKey(sk: Bytes<32>): Bytes<32> {
   return persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:worker:v2"), sk]);
 }
 
+export circuit registrarKey(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:registrar:v2"), sk]);
+}
+
+// A contributor's Merkle leaf. The contributor hands this (not their
+// secret) to the registrar.
+export circuit contributorLeaf(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:contributor:v2"), sk]);
+}
+
+// One nullifier per (contributor, job): blocks double commits without
+// linking a contributor's commits across jobs.
+export circuit jobNullifier(sk: Bytes<32>, job: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "umbra:tally:nullifier:v2"), job, sk]);
+}
+
+// Add an eligible contributor. Registrar only.
+export circuit registerContributor(leaf: Bytes<32>): [] {
+  assert(registrar == disclose(registrarKey(localSecretKey())),
+         "Only the registrar can register contributors");
+  const l = disclose(leaf);
+  assert(!contributorLeaves.member(l), "Contributor already registered");
+  contributorLeaves.insert(l);
+  contributors.insert(l);
+}
+
 // Open a job. The caller becomes its requester. The parameter set, ring
 // degree, input cap and the worker allowed to settle are fixed here and
 // cannot change afterwards.
 export circuit openJob(job: Bytes<32>, ringDegree: Uint<32>, paramsId: Uint<64>,
-                       inputCap: Uint<8>, worker: Bytes<32>): [] {
+                       inputCap: Uint<8>, worker: Bytes<32>, restricted: Boolean): [] {
   const j = disclose(job);
   const cap = disclose(inputCap);
   assert(!jobStates.member(j), "Job already exists");
@@ -88,23 +132,19 @@ export circuit openJob(job: Bytes<32>, ringDegree: Uint<32>, paramsId: Uint<64>,
   jobParams.insert(j, disclose(paramsId));
   jobRingDegrees.insert(j, disclose(ringDegree));
   inputSetDigests.insert(j, persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:inputs:v2"), j]));
+  jobRestricted.insert(j, disclose(restricted));
 }
 
-// Commit one input ciphertext digest to an open job. The caller must
-// name the job's parameter set and ring degree, so a ciphertext made
-// under another set is refused here just as the worker refuses it
-// off-chain. The job closes itself when it reaches its input cap.
-export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
-                      ringDegree: Uint<32>, paramsId: Uint<64>): [] {
-  // Everything this contract stores is public on-chain data by design,
-  // so every argument is disclosed up front.
-  const j = disclose(job);
-  const c = disclose(commitment);
+// Shared commit checks and bookkeeping. The job closes itself when it
+// reaches its input cap. The caller must name the job's parameter set
+// and ring degree, so a ciphertext made under another set is refused
+// here just as the worker refuses it off-chain.
+circuit recordCommit(j: Bytes<32>, c: Bytes<32>, ringDegree: Uint<32>, paramsId: Uint<64>): [] {
   assert(jobStates.member(j), "Job does not exist");
   assert(jobStates.lookup(j) == JobState.OPEN, "Job is not open for commits");
   assert(!commitments.member(c), "Commitment already posted");
-  assert(jobParams.lookup(j) == disclose(paramsId), "Parameter set does not match the job");
-  assert(jobRingDegrees.lookup(j) == disclose(ringDegree), "Ring degree does not match the job");
+  assert(jobParams.lookup(j) == paramsId, "Parameter set does not match the job");
+  assert(jobRingDegrees.lookup(j) == ringDegree, "Ring degree does not match the job");
   const count = (inputCounts.lookup(j) + 1) as Uint<8>;
   inputCounts.insert(j, count);
   inputSetDigests.insert(j, persistentHash<Vector<2, Bytes<32>>>([inputSetDigests.lookup(j), c]));
@@ -112,6 +152,36 @@ export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
   if (count == maxInputs.lookup(j)) {
     jobStates.insert(j, JobState.CLOSED);
   }
+}
+
+// Commit one input ciphertext digest to an open, unrestricted job.
+// Everything stored is public on-chain data by design, so every argument
+// is disclosed.
+export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
+                      ringDegree: Uint<32>, paramsId: Uint<64>): [] {
+  const j = disclose(job);
+  assert(jobRestricted.member(j), "Job does not exist");
+  assert(!jobRestricted.lookup(j), "Job is restricted: use commitEligible");
+  recordCommit(j, disclose(commitment), disclose(ringDegree), disclose(paramsId));
+}
+
+// Commit to a restricted job as an eligible contributor. `path` is the
+// Merkle path of the caller's leaf; it stays private — only the fact
+// that it leads to a known root, and the per-job nullifier, are public.
+export circuit commitEligible(job: Bytes<32>, commitment: Bytes<32>,
+                              ringDegree: Uint<32>, paramsId: Uint<64>,
+                              path: Vector<10, MerkleTreePathEntry>): [] {
+  const j = disclose(job);
+  assert(jobRestricted.member(j), "Job does not exist");
+  assert(jobRestricted.lookup(j), "Job is not restricted: use commit");
+  const sk = localSecretKey();
+  const root = merkleTreePathRoot<10, Bytes<32>>(
+    MerkleTreePath<10, Bytes<32>> { leaf: contributorLeaf(sk), path: path });
+  assert(contributors.checkRoot(disclose(root)), "Caller is not a registered contributor");
+  const nullifier = disclose(jobNullifier(sk, j));
+  assert(!nullifiers.member(nullifier), "Contributor already committed to this job");
+  nullifiers.insert(nullifier);
+  recordCommit(j, disclose(commitment), disclose(ringDegree), disclose(paramsId));
 }
 
 // Close an open job before its cap is reached. Requester only, and only

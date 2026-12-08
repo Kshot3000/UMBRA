@@ -39,7 +39,7 @@ class TallySim {
     // Generated constructors may be sync or async depending on the
     // compiler; await covers both.
     const init = await sim.contract.initialState(
-      createConstructorContext({ secretKey: sha256('nobody') }, COIN_PK),
+      createConstructorContext({ secretKey: sha256('party:registrar') }, COIN_PK),
     );
     assert.ok(init?.currentContractState, `unexpected initialState result: ${Object.keys(init ?? {})}`);
     sim.state = init.currentContractState;
@@ -68,6 +68,19 @@ class TallySim {
     return ledger(this.state);
   }
 
+  // Merkle path of a registered contributor's leaf, read from the
+  // public ledger the way a DApp would.
+  pathFor(name) {
+    const leaf = pureCircuits.contributorLeaf(sha256(`party:${name}`));
+    const found = this.ledger().contributors.findPathForLeaf(leaf);
+    assert.ok(found, `no path for ${name}`);
+    return found.path;
+  }
+
+  static leafOf(name) {
+    return pureCircuits.contributorLeaf(sha256(`party:${name}`));
+  }
+
   static workerKeyOf(name) {
     return pureCircuits.workerKey(sha256(`party:${name}`));
   }
@@ -77,7 +90,7 @@ const job = sha256('umbra-live-preview-tally-1');
 const digest = (i) => sha256(`ciphertext-${i}`);
 
 async function openFiveInputJob(sim) {
-  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('worker'));
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('worker'), false);
 }
 
 test('full lifecycle: open -> 5 commits close the job -> assigned worker settles', async () => {
@@ -122,7 +135,7 @@ test('an open job cannot be settled, and a settled job cannot be settled again',
 
 test('commits are refused when the job is full, closed, mismatched or duplicated', async () => {
   const sim = await TallySim.create();
-  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'));
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'), false);
   await assert.rejects(() => sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID + 1n), /Parameter set/);
   await assert.rejects(() => sim.as('b').call('commit', job, digest(0), 2048n, PARAMS_ID), /Ring degree/);
   await sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID);
@@ -148,11 +161,11 @@ test('only the requester can close or cancel, and close needs an input', async (
 test('a job id cannot be reopened and needs a non-zero cap', async () => {
   const sim = await TallySim.create();
   await assert.rejects(
-    () => sim.as('requester').call('openJob', job, RING, PARAMS_ID, 0n, TallySim.workerKeyOf('worker')),
+    () => sim.as('requester').call('openJob', job, RING, PARAMS_ID, 0n, TallySim.workerKeyOf('worker'), false),
     /at least 1/,
   );
   await openFiveInputJob(sim);
-  await assert.rejects(() => sim.as('mallory').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('mallory')),
+  await assert.rejects(() => sim.as('mallory').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('mallory'), false),
     /already exists/,
   );
 });
@@ -160,4 +173,57 @@ test('a job id cannot be reopened and needs a non-zero cap', async () => {
 test('role keys are domain-separated', async () => {
   const sk = sha256('party:same');
   assert.notEqual(hex(pureCircuits.workerKey(sk)), hex(pureCircuits.requesterKey(sk)));
+});
+
+test('restricted job: only registered contributors commit, once each, unlinkably', async () => {
+  const sim = await TallySim.create();
+  for (const name of ['alice', 'bob', 'carol']) {
+    await sim.as('registrar').call('registerContributor', TallySim.leafOf(name));
+  }
+  await assert.rejects(() => sim.as('mallory').call('registerContributor', TallySim.leafOf('mallory')), /registrar/);
+  await assert.rejects(() => sim.as('registrar').call('registerContributor', TallySim.leafOf('alice')), /already registered/);
+
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 3n, TallySim.workerKeyOf('worker'), true);
+  await assert.rejects(() => sim.as('alice').call('commit', job, digest(0), RING, PARAMS_ID), /restricted/);
+
+  await sim.as('alice').call('commitEligible', job, digest(0), RING, PARAMS_ID, sim.pathFor('alice'));
+  await assert.rejects(
+    () => sim.as('alice').call('commitEligible', job, digest(9), RING, PARAMS_ID, sim.pathFor('alice')),
+    /already committed/,
+  );
+  // An outsider cannot reuse someone else's path: the leaf is derived
+  // from the caller's own secret in-circuit.
+  await assert.rejects(
+    () => sim.as('mallory').call('commitEligible', job, digest(1), RING, PARAMS_ID, sim.pathFor('bob')),
+    /not a registered contributor/,
+  );
+  await sim.as('bob').call('commitEligible', job, digest(1), RING, PARAMS_ID, sim.pathFor('bob'));
+  await sim.as('carol').call('commitEligible', job, digest(2), RING, PARAMS_ID, sim.pathFor('carol'));
+  const l = sim.ledger();
+  assert.equal(l.inputCounts.lookup(job), 3n);
+  assert.equal(l.jobStates.lookup(job), JobState.CLOSED);
+  // No contributor leaf appears as a nullifier: commits do not reveal who.
+  for (const name of ['alice', 'bob', 'carol']) assert.ok(!l.nullifiers.member(TallySim.leafOf(name)));
+});
+
+test('nullifiers differ per job, so one contributor can join two jobs', async () => {
+  const sim = await TallySim.create();
+  await sim.as('registrar').call('registerContributor', TallySim.leafOf('alice'));
+  const job2 = sha256('second-job');
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'), true);
+  await sim.as('requester').call('openJob', job2, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'), true);
+  await sim.as('alice').call('commitEligible', job, digest(0), RING, PARAMS_ID, sim.pathFor('alice'));
+  await sim.as('alice').call('commitEligible', job2, digest(1), RING, PARAMS_ID, sim.pathFor('alice'));
+  const sk = sha256('party:alice');
+  assert.notEqual(hex(pureCircuits.jobNullifier(sk, job)), hex(pureCircuits.jobNullifier(sk, job2)));
+});
+
+test('an unrestricted job refuses commitEligible', async () => {
+  const sim = await TallySim.create();
+  await sim.as('registrar').call('registerContributor', TallySim.leafOf('alice'));
+  await openFiveInputJob(sim);
+  await assert.rejects(
+    () => sim.as('alice').call('commitEligible', job, digest(0), RING, PARAMS_ID, sim.pathFor('alice')),
+    /not restricted/,
+  );
 });
