@@ -32,11 +32,18 @@ const witnesses = {
 // One deployed contract plus "who is calling": each call runs as the
 // party whose secret is currently in private state.
 class TallySim {
-  constructor() {
-    this.contract = new Contract(witnesses);
-    this.address = sampleContractAddress();
-    const init = this.contract.initialState(createConstructorContext({ secretKey: sha256('nobody') }, COIN_PK));
-    this.state = init.currentContractState;
+  static async create() {
+    const sim = await TallySim.create();
+    sim.contract = new Contract(witnesses);
+    sim.address = sampleContractAddress();
+    // Generated constructors may be sync or async depending on the
+    // compiler; await covers both.
+    const init = await sim.contract.initialState(
+      createConstructorContext({ secretKey: sha256('nobody') }, COIN_PK),
+    );
+    assert.ok(init?.currentContractState, `unexpected initialState result: ${Object.keys(init ?? {})}`);
+    sim.state = init.currentContractState;
+    return sim;
   }
 
   as(name) {
@@ -44,7 +51,7 @@ class TallySim {
     return this;
   }
 
-  call(circuit, ...args) {
+  async call(circuit, ...args) {
     const context = createCircuitContext({
       circuitId: circuit,
       contractAddress: this.address,
@@ -52,7 +59,7 @@ class TallySim {
       contractState: this.state,
       privateState: { secretKey: this.secret },
     });
-    const out = this.contract.impureCircuits[circuit](context, ...args);
+    const out = await this.contract.impureCircuits[circuit](context, ...args);
     this.state = out.context.callContext.currentQueryContext.state;
     return out.result;
   }
@@ -69,24 +76,24 @@ class TallySim {
 const job = sha256('umbra-live-preview-tally-1');
 const digest = (i) => sha256(`ciphertext-${i}`);
 
-function openFiveInputJob(sim) {
-  sim.as('requester').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('worker'));
+async function openFiveInputJob(sim) {
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('worker'));
 }
 
-test('full lifecycle: open -> 5 commits close the job -> assigned worker settles', () => {
-  const sim = new TallySim();
-  openFiveInputJob(sim);
+test('full lifecycle: open -> 5 commits close the job -> assigned worker settles', async () => {
+  const sim = await TallySim.create();
+  await openFiveInputJob(sim);
   assert.equal(sim.ledger().jobStates.lookup(job), JobState.OPEN);
   const startDigest = hex(sim.ledger().inputSetDigests.lookup(job));
 
-  for (let i = 0; i < 5; i++) sim.as(`bidder-${i}`).call('commit', job, digest(i), RING, PARAMS_ID);
+  for (let i = 0; i < 5; i++) await sim.as(`bidder-${i}`).call('commit', job, digest(i), RING, PARAMS_ID);
   const l = sim.ledger();
   assert.equal(l.inputCounts.lookup(job), 5n);
   assert.equal(l.jobStates.lookup(job), JobState.CLOSED, 'reaching the cap closes the job');
   assert.notEqual(hex(l.inputSetDigests.lookup(job)), startDigest, 'commits fold into the input-set digest');
   for (let i = 0; i < 5; i++) assert.ok(l.commitments.member(digest(i)));
 
-  sim.as('worker').call('settle', job, sha256('output'), sha256('attestation'));
+  await sim.as('worker').call('settle', job, sha256('output'), sha256('attestation'));
   const done = sim.ledger();
   assert.equal(done.jobStates.lookup(job), JobState.SETTLED);
   assert.ok(done.settled.member(job));
@@ -94,64 +101,63 @@ test('full lifecycle: open -> 5 commits close the job -> assigned worker settles
   assert.equal(hex(done.attestationDigests.lookup(job)), hex(sha256('attestation')));
 });
 
-test('only the assigned worker can settle', () => {
-  const sim = new TallySim();
-  openFiveInputJob(sim);
-  for (let i = 0; i < 5; i++) sim.as(`bidder-${i}`).call('commit', job, digest(i), RING, PARAMS_ID);
-  assert.throws(() => sim.as('mallory').call('settle', job, sha256('forged'), sha256('forged')), /assigned worker/);
-  assert.throws(() => sim.as('requester').call('settle', job, sha256('forged'), sha256('forged')), /assigned worker/);
+test('only the assigned worker can settle', async () => {
+  const sim = await TallySim.create();
+  await openFiveInputJob(sim);
+  for (let i = 0; i < 5; i++) await sim.as(`bidder-${i}`).call('commit', job, digest(i), RING, PARAMS_ID);
+  await assert.rejects(() => sim.as('mallory').call('settle', job, sha256('forged'), sha256('forged')), /assigned worker/);
+  await assert.rejects(() => sim.as('requester').call('settle', job, sha256('forged'), sha256('forged')), /assigned worker/);
   assert.equal(sim.ledger().jobStates.lookup(job), JobState.CLOSED);
 });
 
-test('an open job cannot be settled, and a settled job cannot be settled again', () => {
-  const sim = new TallySim();
-  openFiveInputJob(sim);
-  sim.as('bidder-0').call('commit', job, digest(0), RING, PARAMS_ID);
-  assert.throws(() => sim.as('worker').call('settle', job, sha256('o'), sha256('a')), /not closed/);
-  sim.as('requester').call('closeJob', job);
-  sim.as('worker').call('settle', job, sha256('o'), sha256('a'));
-  assert.throws(() => sim.as('worker').call('settle', job, sha256('o2'), sha256('a2')), /not closed/);
+test('an open job cannot be settled, and a settled job cannot be settled again', async () => {
+  const sim = await TallySim.create();
+  await openFiveInputJob(sim);
+  await sim.as('bidder-0').call('commit', job, digest(0), RING, PARAMS_ID);
+  await assert.rejects(() => sim.as('worker').call('settle', job, sha256('o'), sha256('a')), /not closed/);
+  await sim.as('requester').call('closeJob', job);
+  await sim.as('worker').call('settle', job, sha256('o'), sha256('a'));
+  await assert.rejects(() => sim.as('worker').call('settle', job, sha256('o2'), sha256('a2')), /not closed/);
 });
 
-test('commits are refused when the job is full, closed, mismatched or duplicated', () => {
-  const sim = new TallySim();
-  sim.as('requester').call('openJob', job, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'));
-  assert.throws(() => sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID + 1n), /Parameter set/);
-  assert.throws(() => sim.as('b').call('commit', job, digest(0), 2048n, PARAMS_ID), /Ring degree/);
-  sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID);
-  assert.throws(() => sim.as('c').call('commit', job, digest(0), RING, PARAMS_ID), /already posted/);
-  sim.as('c').call('commit', job, digest(1), RING, PARAMS_ID);
-  assert.throws(() => sim.as('d').call('commit', job, digest(2), RING, PARAMS_ID), /not open/);
-  assert.throws(() => sim.as('d').call('commit', sha256('no-such-job'), digest(3), RING, PARAMS_ID), /does not exist/);
+test('commits are refused when the job is full, closed, mismatched or duplicated', async () => {
+  const sim = await TallySim.create();
+  await sim.as('requester').call('openJob', job, RING, PARAMS_ID, 2n, TallySim.workerKeyOf('worker'));
+  await assert.rejects(() => sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID + 1n), /Parameter set/);
+  await assert.rejects(() => sim.as('b').call('commit', job, digest(0), 2048n, PARAMS_ID), /Ring degree/);
+  await sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID);
+  await assert.rejects(() => sim.as('c').call('commit', job, digest(0), RING, PARAMS_ID), /already posted/);
+  await sim.as('c').call('commit', job, digest(1), RING, PARAMS_ID);
+  await assert.rejects(() => sim.as('d').call('commit', job, digest(2), RING, PARAMS_ID), /not open/);
+  await assert.rejects(() => sim.as('d').call('commit', sha256('no-such-job'), digest(3), RING, PARAMS_ID), /does not exist/);
 });
 
-test('only the requester can close or cancel, and close needs an input', () => {
-  const sim = new TallySim();
-  openFiveInputJob(sim);
-  assert.throws(() => sim.as('requester').call('closeJob', job), /no committed inputs/);
-  sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID);
-  assert.throws(() => sim.as('mallory').call('closeJob', job), /requester/);
-  assert.throws(() => sim.as('mallory').call('cancelJob', job), /requester/);
-  sim.as('requester').call('cancelJob', job);
+test('only the requester can close or cancel, and close needs an input', async () => {
+  const sim = await TallySim.create();
+  await openFiveInputJob(sim);
+  await assert.rejects(() => sim.as('requester').call('closeJob', job), /no committed inputs/);
+  await sim.as('b').call('commit', job, digest(0), RING, PARAMS_ID);
+  await assert.rejects(() => sim.as('mallory').call('closeJob', job), /requester/);
+  await assert.rejects(() => sim.as('mallory').call('cancelJob', job), /requester/);
+  await sim.as('requester').call('cancelJob', job);
   assert.equal(sim.ledger().jobStates.lookup(job), JobState.CANCELLED);
-  assert.throws(() => sim.as('worker').call('settle', job, sha256('o'), sha256('a')), /not closed/);
-  assert.throws(() => sim.as('requester').call('cancelJob', job), /no longer be cancelled/);
+  await assert.rejects(() => sim.as('worker').call('settle', job, sha256('o'), sha256('a')), /not closed/);
+  await assert.rejects(() => sim.as('requester').call('cancelJob', job), /no longer be cancelled/);
 });
 
-test('a job id cannot be reopened and needs a non-zero cap', () => {
-  const sim = new TallySim();
-  assert.throws(
+test('a job id cannot be reopened and needs a non-zero cap', async () => {
+  const sim = await TallySim.create();
+  await assert.rejects(
     () => sim.as('requester').call('openJob', job, RING, PARAMS_ID, 0n, TallySim.workerKeyOf('worker')),
     /at least 1/,
   );
-  openFiveInputJob(sim);
-  assert.throws(
-    () => sim.as('mallory').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('mallory')),
+  await openFiveInputJob(sim);
+  await assert.rejects(() => sim.as('mallory').call('openJob', job, RING, PARAMS_ID, 5n, TallySim.workerKeyOf('mallory')),
     /already exists/,
   );
 });
 
-test('role keys are domain-separated', () => {
+test('role keys are domain-separated', async () => {
   const sk = sha256('party:same');
   assert.notEqual(hex(pureCircuits.workerKey(sk)), hex(pureCircuits.requesterKey(sk)));
 });
