@@ -11,8 +11,10 @@
 //!   `BCryptGenRandom` (system-preferred RNG) on Windows. No external
 //!   crates; the crate stays std-only.
 //! - [`CdtGaussian`] — a discrete Gaussian sampler over the integers using
-//!   a cumulative distribution table (CDT) at 64-bit fixed-point
-//!   precision. The sampling path is integer-only (one uniform draw +
+//!   a cumulative distribution table (CDT) with u64 fixed-point
+//!   thresholds (binary64 construction, ~53 significant bits — see the
+//!   type's own precision note; no 64-bit statistical bound is claimed).
+//!   The sampling path is integer-only (one uniform draw +
 //!   binary search); floating point is used once, at table construction,
 //!   so the Box-Muller float-tail and timing concerns recorded in
 //!   `docs/ARCHITECTURE_CRITIQUE.md` do not apply to sampling.
@@ -130,20 +132,26 @@ pub fn os_random_bytes(buf: &mut [u8]) -> Result<(), SamplerError> {
             ) -> i32;
         }
         const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
-        // NTSTATUS 0 = STATUS_SUCCESS; anything else is a failure.
-        let status = unsafe {
-            BCryptGenRandom(
-                std::ptr::null_mut(),
-                buf.as_mut_ptr(),
-                buf.len() as u32,
-                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-            )
-        };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(SamplerError::EntropyUnavailable)
+        // BCryptGenRandom takes a u32 length: fill in chunks so a buffer
+        // longer than u32::MAX can never be silently truncated by an
+        // `as u32` cast (Sol S-follow-up, 2026-12-04).
+        for chunk in buf.chunks_mut(1 << 20) {
+            let len = u32::try_from(chunk.len())
+                .map_err(|_| SamplerError::EntropyUnavailable)?;
+            // NTSTATUS 0 = STATUS_SUCCESS; anything else is a failure.
+            let status = unsafe {
+                BCryptGenRandom(
+                    std::ptr::null_mut(),
+                    chunk.as_mut_ptr(),
+                    len,
+                    BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+                )
+            };
+            if status != 0 {
+                return Err(SamplerError::EntropyUnavailable);
+            }
         }
+        Ok(())
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -208,13 +216,29 @@ fn chacha20_block(key: &[u32; 8], counter: u32, nonce: &[u32; 3]) -> [u8; 64] {
 /// ChaCha20 stream CSPRNG. The 96-bit nonce is `[0, 0, stream_id]`; the
 /// 32-bit block counter increments per block and, on wrap, increments
 /// the middle nonce word — a key/nonce pair never repeats a block.
-#[derive(Clone, Debug)]
+///
+/// Secret-bearing state (Sol S2): this type is deliberately NOT
+/// `Clone` (cloning would duplicate the future stream) and its `Debug`
+/// is redacted — it never prints the key, nonce, counter or cached
+/// keystream. Independent streams come from independent keys
+/// (`from_key` with a distinct `stream_id`, or `from_os_entropy`).
 pub struct ChaCha20Rng {
     key: [u32; 8],
     nonce: [u32; 3],
     counter: u32,
     block: [u8; 64],
     pos: usize,
+}
+
+impl fmt::Debug for ChaCha20Rng {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChaCha20Rng")
+            .field("key", &"redacted")
+            .field("nonce", &"redacted")
+            .field("counter", &"redacted")
+            .field("block", &"redacted")
+            .finish()
+    }
 }
 
 impl ChaCha20Rng {
@@ -289,12 +313,22 @@ pub const CDT_TAIL_SIGMAS: f64 = 12.0;
 pub const CDT_MAX_SUPPORT: i64 = 1 << 20;
 
 /// Discrete Gaussian over the integers via a cumulative distribution
-/// table at 2^64 fixed-point precision.
+/// table whose thresholds are stored as u64 fixed-point values.
+///
+/// Precision, stated plainly (Sol S3): thresholds occupy u64 values in
+/// `[0, 2^64)`, but construction is binary64 floating point, so the
+/// table carries only ~53 significant bits of construction precision.
+/// "64-bit" describes the uniform draw and threshold storage, NOT a
+/// 64-bit statistical-distance bound; no such bound is claimed, and
+/// histogram tests cannot establish one. A production security claim
+/// needs an independently bounded construction — teaching-grade only.
 ///
 /// Construction computes `p(x) ∝ exp(−x² / 2σ²)` for
-/// `x ∈ [−t, t]`, `t = ceil(12σ)`, and stores the cumulative sums scaled
-/// to `[0, 2^64)`. Sampling draws one uniform u64 and binary-searches
-/// the table — integer-only, no floating point, no Box-Muller tails.
+/// `x ∈ [−t, t]`, `t = ceil(12σ)`, via the scaled coordinate
+/// `z = x/σ`, `exp(−z²/2)` — never `x²/(2σ²)`, whose denominator
+/// underflows to zero for tiny positive σ (Sol S1). Sampling draws one
+/// uniform u64 and binary-searches the table — integer-only, no
+/// floating point, no Box-Muller tails.
 #[derive(Clone, Debug)]
 pub struct CdtGaussian {
     sigma: f64,
@@ -314,16 +348,26 @@ impl CdtGaussian {
         if support > CDT_MAX_SUPPORT {
             return Err(SamplerError::SigmaTooLarge);
         }
+        // Weight via the scaled coordinate z = x/sigma: at x = 0 the
+        // weight is exactly 1 for every accepted sigma, and no
+        // intermediate can underflow/overflow the way 2*sigma*sigma
+        // does for tiny sigma (sigma = 1e-200 -> denominator 0.0 ->
+        // NaN total -> a table that returned +1 for every draw; Sol S1).
+        let weight = |x: i64| {
+            let z = x as f64 / sigma;
+            (-0.5 * z * z).exp()
+        };
         let mut cumulative = Vec::with_capacity((2 * support + 1) as usize);
         let mut total = 0.0f64;
         for x in -support..=support {
-            let xf = x as f64;
-            total += (-xf * xf / (2.0 * sigma * sigma)).exp();
+            total += weight(x);
+        }
+        if !total.is_finite() || total <= 0.0 {
+            return Err(SamplerError::InvalidSigma);
         }
         let mut acc = 0.0f64;
         for x in -support..=support {
-            let xf = x as f64;
-            acc += (-xf * xf / (2.0 * sigma * sigma)).exp();
+            acc += weight(x);
             // Scale the running mass fraction to [0, 2^64). The final
             // entry is pinned to u64::MAX below so every draw lands.
             let scaled = (acc / total) * 18446744073709551616.0; // 2^64
@@ -333,6 +377,9 @@ impl CdtGaussian {
                 scaled as u64
             };
             cumulative.push(bound);
+        }
+        if cumulative.windows(2).any(|w| w[0] > w[1]) {
+            return Err(SamplerError::InvalidSigma);
         }
         if let Some(last) = cumulative.last_mut() {
             *last = u64::MAX;
@@ -371,10 +418,21 @@ impl CdtGaussian {
 /// [`CdtGaussian`] for one sigma, exposing the same method surface as
 /// the teaching [`crate::Rng`] so encrypt paths can adopt it by type
 /// substitution.
-#[derive(Clone, Debug)]
+///
+/// Like [`ChaCha20Rng`], this bundle is secret-bearing: NOT `Clone`
+/// (no duplicated streams) and `Debug` is redacted (Sol S2).
 pub struct ProductionRng {
     source: ChaCha20Rng,
     gaussian: CdtGaussian,
+}
+
+impl fmt::Debug for ProductionRng {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProductionRng")
+            .field("source", &"redacted")
+            .field("gaussian_sigma", &self.gaussian.sigma())
+            .finish()
+    }
 }
 
 impl ProductionRng {
@@ -572,6 +630,74 @@ mod tests {
         let var = sumsq as f64 / n as f64 - mean * mean;
         assert!(mean.abs() < 0.15, "mean {mean}");
         assert!((var.sqrt() - 10.0).abs() < 0.2, "std {}", var.sqrt());
+    }
+
+    /// Fixed-value source for deterministic boundary draws.
+    struct FixedSource(u64);
+    impl RandomSource for FixedSource {
+        fn next_u64(&mut self) -> u64 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn cdt_tiny_positive_sigma_is_zero_centred_not_nan() {
+        // Sol S1 regression: sigma = 1e-200 is finite and positive, so it
+        // is accepted — but 2*sigma*sigma underflows to 0.0, and the old
+        // weight formula produced NaN at x = 0 and a table of
+        // [0, 0, u64::MAX] that returned +1 for every draw. The true
+        // distribution at this sigma is a point mass at 0.
+        let table = CdtGaussian::new(1.0e-200).unwrap();
+        assert_eq!(table.support(), 1);
+        let mut src = ChaCha20Rng::from_key([17u8; 32], 0);
+        for _ in 0..10_000 {
+            assert_eq!(table.sample(&mut src), 0, "tiny-sigma draw must be 0");
+        }
+    }
+
+    #[test]
+    fn cdt_table_is_symmetric_and_monotone() {
+        for sigma in [1.0e-200, 0.5, 3.2, 10.0] {
+            let table = CdtGaussian::new(sigma).unwrap();
+            assert!(
+                table.cumulative.windows(2).all(|w| w[0] <= w[1]),
+                "cumulative bounds must be non-decreasing (sigma {sigma})"
+            );
+            assert_eq!(*table.cumulative.last().unwrap(), u64::MAX);
+            // The maximum draw always lands at the top of the support
+            // (the final bound is pinned to u64::MAX and clamped).
+            assert_eq!(table.sample(&mut FixedSource(u64::MAX)), table.support());
+        }
+    }
+
+    #[test]
+    fn cdt_extreme_draws_land_at_support_ends() {
+        let table = CdtGaussian::new(3.2).unwrap();
+        // Zero-width tail buckets (bound 0) are never sampled, so u = 0
+        // lands at the first bucket with positive width — still <= 0.
+        assert!(table.sample(&mut FixedSource(0)) <= 0);
+        assert_eq!(table.sample(&mut FixedSource(u64::MAX)), 39);
+        // A mid-range draw lands at the centre bucket.
+        assert_eq!(table.sample(&mut FixedSource(u64::MAX / 2)), 0);
+        // Sampling is monotone in the uniform draw.
+        let mut prev = i64::MIN;
+        for step in 0..=64u64 {
+            let u = u64::MAX / 64 * step;
+            let v = table.sample(&mut FixedSource(u));
+            assert!(v >= prev, "sample not monotone at u={u}");
+            prev = v;
+        }
+    }
+
+    #[test]
+    fn secret_rng_debug_output_is_redacted() {
+        let rng = ChaCha20Rng::from_key([0xabu8; 32], 0);
+        let text = format!("{rng:?}");
+        assert!(text.contains("redacted"), "Debug must be redacted: {text}");
+        // The key words for 0xab repeated must not appear in Debug output.
+        assert!(!text.contains("2880154539"), "key material leaked: {text}");
+        let prod = ProductionRng::from_key([0xcdu8; 32], 3.2).unwrap();
+        assert!(format!("{prod:?}").contains("redacted"));
     }
 
     #[test]
