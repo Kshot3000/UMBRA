@@ -770,6 +770,25 @@ impl Drop for ResidentKey {
     }
 }
 
+/// The binary-entry gate for a raw lookup table handed to a blind
+/// rotation. A LUT entry is encoded into the accumulator at
+/// `entry * delta`, so an entry of 2 encodes 2*delta = q - 1 — neither
+/// table value — and the lookup silently reads back garbage. The CPU
+/// rotation's gate for the same class is PR #50's (umbra-core); this
+/// crate's resident rotation takes the same raw `&[u8]` and judged
+/// nothing (noted as still open in PR #74). The check lives outside
+/// `#[cfg(feature = "cuda")]` so the gate itself is exercised by the
+/// default test suite on machines without a toolkit; the resident
+/// rotation calls it before touching the resident key or the device.
+pub fn check_lut_bits(lut: &[u8]) {
+    assert!(
+        lut.iter().all(|&b| b <= 1),
+        "LUT entries must be bits (0 or 1): an entry is encoded at entry * delta, \
+         so a non-bit entry evaluates the table at a multiple of delta that is \
+         neither table value"
+    );
+}
+
 /// U4R — blind rotation on the resident bootstrapping key. Identical
 /// rotation arithmetic to `umbra_core::pbs::blind_rotate` (same
 /// accumulator construction, same CMux step order, same monomial
@@ -787,7 +806,13 @@ pub fn gpu_blind_rotate_resident(
     use umbra_core::pbs::{ct_monomial_mul, modulus_switch_to_2n};
     let n = params.n();
     let q = params.q();
+    // Whole-input LUT gates before any work — the length gate that was
+    // already here and the binary-entry gate (check_lut_bits): the
+    // rotation loop below skips entries whose switched coefficient is
+    // 0, so a lazy check inside the loop would never fire on a bad
+    // entry at a skipped position.
     assert_eq!(lut.len(), n, "LUT must cover the ring degree");
+    check_lut_bits(lut);
     let dim = resident.rgsw_count() / 2;
     assert_eq!(lwe_ct.a.len(), dim, "BSK / ciphertext dimension mismatch");
     let (a_sw, b_sw) = modulus_switch_to_2n(lwe_ct, q, 2 * n as u64);
@@ -886,6 +911,33 @@ mod tests {
                 "cuda-unavailable-delegates-to-cpu"
             );
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "LUT entries must be bits")]
+    fn lut_gate_rejects_entry_two() {
+        // Probe shape from main d58bab2: the resident accumulator
+        // construction encoded this entry at 2*delta = q - 1 silently.
+        let mut lut = vec![0u8; 1024];
+        lut[300] = 2;
+        check_lut_bits(&lut);
+    }
+
+    #[test]
+    #[should_panic(expected = "LUT entries must be bits")]
+    fn lut_gate_rejects_entry_255() {
+        let mut lut = vec![0u8; 1024];
+        lut[0] = 255;
+        check_lut_bits(&lut);
+    }
+
+    #[test]
+    fn lut_gate_accepts_bit_tables() {
+        // Positive controls: the tables the constructors produce, and
+        // the empty table (length is the call site's separate gate).
+        check_lut_bits(&umbra_core::pbs::lut_identity(1024));
+        check_lut_bits(&umbra_core::pbs::lut_not(1024));
+        check_lut_bits(&[]);
     }
 
     #[test]
