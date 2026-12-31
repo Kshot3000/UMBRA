@@ -1,18 +1,28 @@
 // UMBRA — live Preview (testnet) deployment + tally run (U6 live).
 //
-// Deploys contracts/umbra-tally.compact to Midnight Preview, posts the
-// five contribution commitments produced by the off-chain bridge run
-// (crates/umbra-node's umbra-tally-live driver; manifest JSON), lets
-// the bridge's own settle values land via the settle circuit, and
-// verifies the final ledger state through the Midnight-hosted Preview
-// indexer.
+// Deploys contracts/umbra-tally.compact (v2: roles + job lifecycle) to
+// Midnight Preview, opens the job as its requester with this run's
+// worker key and an input cap of 5, posts the five contribution
+// commitments produced by the off-chain bridge run (crates/umbra-node's
+// umbra-tally-live driver; manifest JSON) — the fifth closes the job —
+// settles it as the assigned worker, and verifies the final ledger
+// state through the Midnight-hosted Preview indexer.
 //
 // The on-chain digests are SHA-256 over the bridge's serialised
-// ciphertext bytes (ciphertext_bytes) — the real hash the U6 evidence
-// names for a deployment — not the bridge's 64-bit placeholder
-// commitment, which stays off-chain wiring. The on-chain job key is
-// SHA-256 of the bridge job label. Both mappings are in the manifest
-// and in docs/evidence/u6-preview.md.
+// ciphertext bytes (ciphertext_bytes), which is now also the bridge's
+// own commitment — there is no separate placeholder hash any more. The
+// on-chain job key is SHA-256 of the bridge job label.
+//
+// Role secret: the contract's `localSecretKey` witness is answered from
+// this run's private state, a 32-byte secret derived from the wallet
+// seed with a domain-separated SHA-256. It never leaves this process;
+// only the requester/worker keys derived from it in-circuit are public.
+// This single runner plays both roles; the contract's domain-separated
+// key derivation keeps the two keys distinct.
+//
+// The v1 contract that docs/evidence/u6-preview.md records was deployed
+// from commit 6ed4c38; this runner targets v2 and has not been run
+// against Preview yet.
 //
 // Wallet: a DEDICATED UMBRA Preview testnet wallet, rebuilt from its
 // seed. The seed is read from the JSON file named by UMBRA_SEED_FILE
@@ -31,6 +41,7 @@
 //   node run.mjs                  full run (deploy -> commits -> settle -> verify)
 //   node run.mjs --address-only   build the wallet, print its addresses, exit
 
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -67,7 +78,7 @@ import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-pri
 import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import { FluentWalletBuilder, MidnightWalletProvider, logger as testkitLogger } from '@midnight-ntwrk/testkit-js';
 import { isInsufficientDustForFeeError } from '@midnightntwrk/wallet-sdk';
-import { Contract, ledger } from '../managed/umbra-tally/contract/index.js';
+import { Contract, JobState, ledger, pureCircuits } from '../managed/umbra-tally/contract/index.js';
 
 testkitLogger.level = 'warn';
 
@@ -133,18 +144,29 @@ const saveResults = () => writeFileSync(resultsPath, JSON.stringify(results, nul
   log(`proof server preflight: ${CONFIG.proofServer} reports 9.0.2`);
 }
 
+// The one witness: hand the circuit this run's role secret from private
+// state. Witness results are not trusted by the contract — it only
+// compares keys DERIVED from them in-circuit against the ledger.
+const witnesses = {
+  localSecretKey: ({ privateState }) => [privateState, privateState.secretKey],
+};
+
 const CompiledTally = CompiledContract.make('UmbraTally', Contract).pipe(
-  // umbra-tally.compact declares no witnesses, but the generated Contract
-  // constructor still requires the witnesses object argument — pass {}.
-  CompiledContract.withWitnesses({}),
+  CompiledContract.withWitnesses(witnesses),
   CompiledContract.withCompiledFileAssets(zkConfigPath),
 );
+
+let roleSecret = null;
 
 async function buildWallet() {
   const seedFile = process.env.UMBRA_SEED_FILE;
   if (!seedFile) throw new Error('UMBRA_SEED_FILE is not set (path to {"seed": hex} outside the repo)');
   const { seed } = JSON.parse(readFileSync(seedFile, 'utf8'));
   if (!/^[0-9a-f]{64}$/i.test(seed ?? '')) throw new Error('seed file does not contain a 32-byte hex seed');
+  // Contract role secret, domain-separated from the wallet keys.
+  roleSecret = new Uint8Array(
+    createHash('sha256').update('umbra:tally:role-secret:v2').update(Buffer.from(seed, 'hex')).digest(),
+  );
   const env = {
     walletNetworkId: CONFIG.networkId,
     networkId: CONFIG.networkId,
@@ -184,6 +206,10 @@ async function main() {
   const jobId = unhex(manifest.jobIdSha256);
   const paramsId = BigInt(manifest.paramsIdHex);
   const ringDegree = BigInt(manifest.ringDegree);
+  const inputCap = BigInt(manifest.inputCap);
+  if (inputCap !== BigInt(manifest.commits.length)) {
+    throw new Error(`manifest inputCap ${inputCap} != ${manifest.commits.length} commits`);
+  }
 
   const { env, built } = await buildWallet();
   const logger = pino({ level: 'warn' });
@@ -321,7 +347,7 @@ async function main() {
     deployContract(providers, {
       compiledContract: CompiledTally,
       privateStateId: 'umbra-tally-live',
-      initialPrivateState: {},
+      initialPrivateState: { secretKey: roleSecret },
     }),
   );
   results.steps.deployMs = deployMs;
@@ -331,7 +357,20 @@ async function main() {
   log(`deployed: ${results.contractAddress} tx=${results.deployTxId} block=${results.deployBlockHeight}`);
   saveResults();
 
-  // --- Commits -------------------------------------------------------------
+  // --- Open the job (requester) ----------------------------------------------
+  const workerPk = pureCircuits.workerKey(roleSecret);
+  results.workerKey = hex(workerPk);
+  {
+    const { out: tx, ms } = await timed('openJob', () =>
+      deployed.callTx.openJob(jobId, ringDegree, paramsId, inputCap, workerPk, false));
+    results.steps.openJobMs = ms;
+    results.openJobTxId = tx.public.txId;
+    results.openJobBlockHeight = String(tx.public.blockHeight);
+    log(`job opened: tx=${tx.public.txId} block=${tx.public.blockHeight} cap=${inputCap}`);
+    saveResults();
+  }
+
+  // --- Commits (the last one closes the job) ---------------------------------
   results.commits = [];
   for (const c of manifest.commits) {
     const digest = unhex(c.ciphertextBytesSha256);
@@ -341,7 +380,6 @@ async function main() {
     results.commits.push({
       index: c.index,
       value: c.value,
-      bridgeCommitment: c.bridgeCommitment,
       ciphertextBytesSha256: c.ciphertextBytesSha256,
       txId: tx.public.txId,
       blockHeight: String(tx.public.blockHeight),
@@ -350,7 +388,7 @@ async function main() {
     saveResults();
   }
 
-  // --- Settle ---------------------------------------------------------------
+  // --- Settle (assigned worker) -------------------------------------------------
   const { out: settleTx, ms: settleMs } = await timed('settle', () =>
     deployed.callTx.settle(jobId, unhex(manifest.output.ciphertextBytesSha256), unhex(manifest.attestationSha256)));
   results.steps.settleMs = settleMs;
@@ -374,6 +412,10 @@ async function main() {
         const settled = state.settled.member(jobId);
         if (settled) {
           if (String(state.inputCounts.lookup(jobId)) !== '5') throw new Error(`inputCounts ${state.inputCounts.lookup(jobId)} != 5`);
+          if (state.maxInputs.lookup(jobId) !== inputCap) throw new Error('maxInputs mismatch');
+          if (state.jobStates.lookup(jobId) !== JobState.SETTLED) throw new Error('job state is not SETTLED');
+          if (hex(state.jobWorkers.lookup(jobId)) !== results.workerKey) throw new Error('assigned worker key mismatch');
+          results.inputSetDigest = hex(state.inputSetDigests.lookup(jobId));
           if (state.jobParams.lookup(jobId) !== paramsId) throw new Error('jobParams mismatch');
           if (state.jobRingDegrees.lookup(jobId) !== ringDegree) throw new Error('jobRingDegrees mismatch');
           for (const c of manifest.commits) {
@@ -396,7 +438,7 @@ async function main() {
   results.status = 'VERIFIED';
   results.finishedAt = new Date().toISOString();
   saveResults();
-  log(`VERIFIED on Preview: job settled, inputCounts=5, output + attestation digests match the bridge run; results at ${resultsPath}`);
+  log(`VERIFIED on Preview: job settled by its assigned worker, inputCounts=5, output + attestation digests match the bridge run; results at ${resultsPath}`);
   await provider.stop();
 }
 

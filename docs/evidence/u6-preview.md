@@ -11,6 +11,11 @@ and checked field-by-field against the off-chain bridge manifest.
 
 - Contract: `contracts/umbra-tally.compact`, compiled with Compact
   0.36.1 / language 0.28 → 2 circuits (`commit`, `settle`).
+  This is the **v1** contract as of commit `6ed4c38`; the file has
+  since moved to v2 (roles + job lifecycle), which has not been
+  redeployed. The per-input "bridge commitment" column below is the
+  retired 64-bit placeholder; the bridge commitment is now the SHA-256
+  column itself (a `umbra-midnight` test pins input #0 to it).
 - Runner: `contracts/live-preview/run.mjs` — Midnight.js 5.0.1,
   Wallet SDK 2.0.1, Ledger 9, hosted Preview indexer + RPC, local
   proof server 9.0.2.

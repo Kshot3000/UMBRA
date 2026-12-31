@@ -101,7 +101,7 @@ def validate_manifest(manifest):
         manifest,
         (
             "jobLabel", "jobIdSha256", "paramsId", "paramsIdHex", "ringDegree",
-            "contributions", "expectedTotal", "decryptedTotal", "commits",
+            "inputCap", "contributions", "expectedTotal", "decryptedTotal", "commits",
             "output", "attestation", "attestationSha256",
         ),
         "manifest",
@@ -112,6 +112,9 @@ def validate_manifest(manifest):
         "job ID digest does not match the job label",
     )
     require_int(manifest["ringDegree"], RING_DEGREE, "ringDegree")
+    # The v2 contract fixes the input cap at openJob; the job closes
+    # itself when the last contribution lands, so cap == input count.
+    require_int(manifest["inputCap"], len(CONTRIBUTIONS), "inputCap")
     params = manifest["paramsId"]
     require(type(params) is int and 0 <= params < 2**64, "paramsId must be a u64")
     params_hex = legacy_hex(manifest["paramsIdHex"], "paramsIdHex")
@@ -128,26 +131,23 @@ def validate_manifest(manifest):
 
     commits = manifest["commits"]
     require(type(commits) is list and len(commits) == len(CONTRIBUTIONS), "incorrect input count")
-    input_legacy, input_digests = [], []
+    input_digests = []
     for i, (commit, contribution) in enumerate(zip(commits, CONTRIBUTIONS)):
         label = f"commit[{i}]"
         require_fields(
             commit,
-            ("index", "value", "bridgeCommitment", "ciphertextBytesLen", "ciphertextBytesSha256"),
+            ("index", "value", "ciphertextBytesLen", "ciphertextBytesSha256"),
             label,
         )
         require_int(commit["index"], i, f"{label}.index")
         require_int(commit["value"], contribution, f"{label}.value")
         require_int(commit["ciphertextBytesLen"], CIPHERTEXT_BYTES, f"{label}.ciphertextBytesLen")
-        input_legacy.append(legacy_hex(commit["bridgeCommitment"], f"{label}.bridgeCommitment"))
         input_digests.append(digest_hex(commit["ciphertextBytesSha256"], f"{label}.ciphertextBytesSha256"))
 
     output = manifest["output"]
-    require_fields(output, ("bridgeCommitment", "ciphertextBytesLen", "ciphertextBytesSha256"), "output")
-    output_legacy = legacy_hex(output["bridgeCommitment"], "output.bridgeCommitment")
+    require_fields(output, ("ciphertextBytesLen", "ciphertextBytesSha256"), "output")
     require_int(output["ciphertextBytesLen"], CIPHERTEXT_BYTES, "output.ciphertextBytesLen")
     output_digest = digest_hex(output["ciphertextBytesSha256"], "output.ciphertextBytesSha256")
-    require(len(set(input_legacy + [output_legacy])) == len(commits) + 1, "duplicate fixture placeholder")
     require(len(set(input_digests + [output_digest])) == len(commits) + 1, "duplicate fixture ciphertext digest")
 
     attestation = manifest["attestation"]
@@ -159,10 +159,11 @@ def validate_manifest(manifest):
     # e.g. 'backend=cpu-reference-ntt-other' is not the CPU label.
     required = {
         "op=add",
-        "inputs=[" + ",".join(input_legacy) + "]",
+        # The bridge commitment is the on-chain SHA-256 digest itself.
+        "inputs=[" + ",".join(input_digests) + "]",
         "params_id=" + params_hex,
         "backend=cpu-reference-ntt",
-        "commitment=placeholder-hash-not-a-proof",
+        "commitment=sha256-ciphertext-bytes",
         "attestation-not-a-proof",
     }
     require(required.issubset(segments[1:]), "attestation fields or not-a-proof labels disagree")
@@ -225,8 +226,10 @@ def main():
             ("malformed ciphertext digest", lambda m: m["output"].update(ciphertextBytesSha256="x"*64)),
             ("truncated ciphertext length", lambda m: m["output"].update(ciphertextBytesLen=CIPHERTEXT_BYTES - 1)),
             ("duplicated ciphertext digest", lambda m: m["output"].update(ciphertextBytesSha256=m["commits"][0]["ciphertextBytesSha256"])),
-            ("duplicated placeholder commitment", lambda m: m["output"].update(bridgeCommitment=m["commits"][0]["bridgeCommitment"])),
-            ("unbound input placeholder", lambda m: m["commits"][0].update(bridgeCommitment="0x0000000000000000")),
+            ("wrong input cap", lambda m: m.update(inputCap=6)),
+            ("reintroduced 64-bit placeholder field", lambda m: m["commits"][0].update(bridgeCommitment="0x0000000000000000")),
+            ("input digest not named by the attestation", lambda m: m["commits"][0].update(ciphertextBytesSha256="0"*64)),
+            ("placeholder commitment label even after rehash", lambda m: bad_attestation(m, m["attestation"].replace("commitment=sha256-ciphertext-bytes", "commitment=placeholder-hash-not-a-proof"))),
             ("incorrect attestation digest", lambda m: m.update(attestationSha256="0"*64)),
             ("removed not-a-proof label even after rehash", lambda m: bad_attestation(m, m["attestation"].replace("; attestation-not-a-proof", ""))),
             ("false backend label even after rehash", lambda m: bad_attestation(m, m["attestation"].replace("backend=cpu-reference-ntt", "backend=cuda"))),

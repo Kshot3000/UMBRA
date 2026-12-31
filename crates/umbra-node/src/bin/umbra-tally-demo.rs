@@ -8,8 +8,9 @@
 //!
 //! SCOPE LIMIT, in plain words: this tallies. It does not select a
 //! winner, compare bids, or enforce a reserve — those need the U4 PBS
-//! path and are future work. The commitment is a placeholder hash and
-//! the attestation is an attestation; neither is a proof.
+//! path and are future work. The commitment is a SHA-256 digest of the
+//! ciphertext bytes and the attestation is an attestation; neither is
+//! a proof.
 //!
 //! Fixed seed: the demo is reproducible on purpose.
 
@@ -52,7 +53,7 @@ fn main() {
     for (i, ct) in cts.iter().enumerate() {
         let commit = commit_for(job_id, ct);
         println!(
-            "commit[{i}]: job={} ring_degree={} params_id={:#018x} commitment={:#018x}",
+            "commit[{i}]: job={} ring_degree={} params_id={:#018x} commitment={}",
             commit.job_id, commit.ring_degree, commit.params_id, commit.ciphertext_commitment
         );
     }
@@ -69,7 +70,7 @@ fn main() {
 
     // Settle: output commitment + attestation only.
     println!(
-        "settle: job={} output commitment={:#018x}",
+        "settle: job={} output commitment={}",
         settle.job_id, settle.output_commitment
     );
     println!("attestation: {}", settle.attestation);

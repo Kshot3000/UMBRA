@@ -42,4 +42,12 @@ const css = fs.readFileSync(path.join(root,'umbra.css'),'utf8');
 for(const m of css.matchAll(/url\(['"]?([^'"\)]+)['"]?\)/g)) assert(fs.existsSync(path.join(root,m[1])),`Missing CSS asset ${m[1]}`);
 assert.match(html,/cleartext teaching simulation/);assert.match(html,/id="evaluate-auction" disabled/);
 assert(!/name="bid"/.test(html),'Form must never submit bid values through a default GET');
+// Status claims must track the evidence: the job board is on Midnight
+// Preview (docs/evidence/u6-preview.md), never on mainnet.
+const js = fs.readFileSync(path.join(root,'umbra.js'),'utf8');
+for (const stale of [/No deployed UMBRA Compact contract/, /Phase 2 is in progress/, /PLANNED BRIDGE/, /Phase 2 · CUDA experiments/]) {
+  assert(!stale.test(html) && !stale.test(js), `Stale status claim on the site: ${stale}`);
+}
+assert.match(html,/docs\/evidence\/u6-preview\.md/,'Site must link the Preview deployment evidence');
+assert(!/(?:live|deployed|running) (?:on|to) (?:Midnight )?mainnet/i.test(html),'Site must not claim a mainnet deployment');
 console.log(`PASS: ${ids.length} unique IDs, ${refs.length} anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission.`);

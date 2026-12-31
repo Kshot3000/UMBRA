@@ -11,19 +11,17 @@
 //!
 //! HONEST LIMITS:
 //! * The Compact side is `contracts/umbra-tally.compact` — a hash-only
-//!   job board that compiles with the Compact toolchain (see
-//!   `docs/evidence/u6.md`) but is **not deployed to any network**, and
-//!   Compact has no FHE ciphertext types — which is exactly why this
-//!   design is hash-only on-chain (see below).
-//! * [`ciphertext_commitment`] uses `std`'s `DefaultHasher` (SipHash).
-//!   It is a **placeholder for wiring and tests, NOT a cryptographic
-//!   commitment and NOT a ZK proof**. A real deployment needs a proper
-//!   hash (e.g. SHA-256 / Poseidon-style, matching whatever the Compact
-//!   contract and indexer actually use) chosen in Phase 4.
+//!   job board. Compact has no FHE ciphertext types, which is exactly
+//!   why this design is hash-only on-chain (see below). The v1 board
+//!   was deployed to Midnight Preview (`docs/evidence/u6-preview.md`).
+//! * [`ciphertext_commitment`] is SHA-256 over [`ciphertext_bytes`] —
+//!   the same 32-byte digest the contract stores on-chain, so the
+//!   worker's off-chain check and the on-chain record name one value.
+//!   It binds a commitment to exact ciphertext bytes; it is **not a ZK
+//!   proof** of anything about the plaintext or the computation.
 //! * Nothing here talks to a chain, an indexer, or a proof server.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use sha2::{Digest, Sha256};
 use umbra_core::RlweCiphertext;
 
 /// Serialise a ciphertext deterministically (little-endian coefficients,
@@ -39,13 +37,38 @@ pub fn ciphertext_bytes(ct: &RlweCiphertext) -> Vec<u8> {
     out
 }
 
-/// Placeholder ciphertext commitment: a 64-bit hash of the serialised
-/// ciphertext plus a domain tag. See module docs — NOT cryptographic.
-pub fn ciphertext_commitment(ct: &RlweCiphertext) -> u64 {
-    let mut h = DefaultHasher::new();
-    "umbra-v1-placeholder-commitment".hash(&mut h);
-    ciphertext_bytes(ct).hash(&mut h);
-    h.finish()
+/// A 32-byte ciphertext commitment: SHA-256 over [`ciphertext_bytes`].
+/// It is exactly the `Bytes<32>` digest the Compact contract stores, so
+/// [`fmt::Display`](std::fmt::Display) prints the same lowercase hex
+/// the on-chain runner posts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Commitment(pub [u8; 32]);
+
+impl Commitment {
+    /// SHA-256 of arbitrary bytes (also used for job keys and
+    /// attestation digests, which the contract stores the same way).
+    pub fn sha256(bytes: &[u8]) -> Self {
+        Commitment(Sha256::digest(bytes).into())
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Commitment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for b in self.0 {
+            write!(f, "{b:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+/// Ciphertext commitment: SHA-256 of the serialised ciphertext. Binding
+/// to the exact bytes (coefficients and parameter-set id); not a proof.
+pub fn ciphertext_commitment(ct: &RlweCiphertext) -> Commitment {
+    Commitment::sha256(&ciphertext_bytes(ct))
 }
 
 /// Commit (on-chain, Phase 4): a user submits only this — a commitment to
@@ -55,7 +78,7 @@ pub fn ciphertext_commitment(ct: &RlweCiphertext) -> u64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitRequest {
     pub job_id: String,
-    pub ciphertext_commitment: u64,
+    pub ciphertext_commitment: Commitment,
     /// Length in coefficients of each ciphertext polynomial (N).
     pub ring_degree: usize,
     /// Parameter-set id the committed ciphertext was made under (U5
@@ -71,7 +94,7 @@ pub struct ComputeJob {
     pub operation: Operation,
     /// Commitments of the input ciphertexts the worker must fetch
     /// off-chain and check before computing.
-    pub input_commitments: Vec<u64>,
+    pub input_commitments: Vec<Commitment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +113,7 @@ pub enum Operation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettleResponse {
     pub job_id: String,
-    pub output_commitment: u64,
+    pub output_commitment: Commitment,
     /// Free-text attestation, e.g. "worker <id>, backend cpu-reference-ntt".
     /// Unverified in Phase 1.
     pub attestation: String,
@@ -111,7 +134,7 @@ impl ComputeJob {
 }
 
 /// Commit step: build the on-chain-shaped [`CommitRequest`] for one
-/// ciphertext under `job_id`. Only the placeholder commitment, the ring
+/// ciphertext under `job_id`. Only the SHA-256 commitment, the ring
 /// degree and the parameter-set id leave the client — never the
 /// plaintext, and the ciphertext itself stays off-chain.
 pub fn commit_for(job_id: impl Into<String>, ct: &RlweCiphertext) -> CommitRequest {
@@ -178,7 +201,7 @@ fn operation_name(op: &Operation) -> String {
 ///
 /// Verification, before any arithmetic: the supplied ciphertexts must
 /// number exactly the job's committed inputs, each one's recomputed
-/// placeholder commitment must equal the committed one, and all inputs
+/// SHA-256 commitment must equal the committed one, and all inputs
 /// must share one parameter set. The attestation then names the worker,
 /// the operation, every input commitment, the parameter-set id and the
 /// backend that executed — it is an attestation, not a proof (see the
@@ -222,12 +245,12 @@ pub fn execute_job(
     let input_list = job
         .input_commitments
         .iter()
-        .map(|c| format!("{c:#018x}"))
+        .map(|c| c.to_string())
         .collect::<Vec<_>>()
         .join(",");
     let attestation = format!(
         "worker {worker_id}; op={}; inputs=[{input_list}]; params_id={params_id:#018x}; \
-         backend={backend_name}; commitment=placeholder-hash-not-a-proof; \
+         backend={backend_name}; commitment=sha256-ciphertext-bytes; \
          attestation-not-a-proof",
         operation_name(&job.operation)
     );
@@ -380,6 +403,7 @@ mod tests {
         assert_eq!(settle.output_commitment, ciphertext_commitment(&output));
         assert!(settle.attestation.contains("params_id="));
         assert!(settle.attestation.contains("attestation-not-a-proof"));
+        assert!(settle.attestation.contains("commitment=sha256-ciphertext-bytes"));
         let total = decrypt_tally(&params, &CpuNtt, &sk, &output);
         assert_eq!(total, contributions.iter().sum::<u64>());
     }
@@ -447,6 +471,33 @@ mod tests {
             .expect("single-input scalar mul must execute");
         assert_eq!(settle.output_commitment, ciphertext_commitment(&output));
         assert_eq!(decrypt_tally(&params, &CpuNtt, &sk, &output), 21);
+    }
+
+    #[test]
+    fn commitment_is_sha256_of_the_ciphertext_bytes() {
+        let params = RlweParams::new(1024);
+        let mut rng = Rng::from_seed(13);
+        let sk = keygen(&params, &mut rng);
+        let ct = encrypt(&params, &CpuNtt, &sk, &[1, 1, 0], &mut rng);
+        let digest: [u8; 32] = Sha256::digest(ciphertext_bytes(&ct)).into();
+        assert_eq!(ciphertext_commitment(&ct), Commitment(digest));
+        assert_eq!(ciphertext_commitment(&ct).to_string().len(), 64);
+    }
+
+    #[test]
+    fn commitment_matches_the_digest_recorded_on_preview() {
+        // The first contribution of the U6 live run (seed, value 76) was
+        // posted to Midnight Preview as this SHA-256 digest
+        // (docs/evidence/u6-preview.md, commit #0). The bridge's own
+        // commitment must now be that exact on-chain value.
+        let params = RlweParams::new(1024);
+        let mut rng = Rng::from_seed(0x554D_4252_4100_0006);
+        let sk = keygen(&params, &mut rng);
+        let ct = encrypt_tally(&params, &CpuNtt, &sk, 76, &mut rng);
+        assert_eq!(
+            ciphertext_commitment(&ct).to_string(),
+            "ded6309ac4558a56c8028722d5b1e6a5e2831d6ad8484d775ac278f3a9a769b2"
+        );
     }
 
     #[test]

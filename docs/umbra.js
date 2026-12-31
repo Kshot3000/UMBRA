@@ -33,9 +33,9 @@
 
   /* Architecture inspection */
   const stages = [
-    {kicker:'STAGE 01 · PLANNED BRIDGE', title:'Keep ciphertexts off-chain.', text:'Client applications would encrypt inputs and submit a content commitment and job definition. Large ciphertexts stay off-chain. Binding encrypted inputs to eligibility proofs remains an open integration task.'},
-    {kicker:'STAGE 02 · STANDALONE EXPERIMENTS', title:'Evaluate without opening inputs.', text:'The GPU worker design uses evaluation keys and ciphertexts, not a client secret. Standalone TFHE-rs jobs and the fused UMBRA NTT kernel have passed recorded correctness checks; a production worker network is not yet implemented.'},
-    {kicker:'STAGE 03 · PLANNED BRIDGE', title:'Bind and verify the outcome.', text:'A future asynchronous Compact bridge would publish output commitments and attestations, with spot-check or re-execution explored for verification. Hashes alone do not prove correct FHE execution; threshold decryption is also unresolved.'}
+    {kicker:'STAGE 01 · DEPLOYED ON PREVIEW', title:'Keep ciphertexts off-chain.', text:'Clients encrypt off-chain and post only a 32-byte SHA-256 digest of each ciphertext to the Compact job board. Large ciphertexts never touch the chain. Five tally commitments were posted on Midnight Preview; tying inputs to eligibility proofs is the next contract step.'},
+    {kicker:'STAGE 02 · MEASURED ON GPU', title:'Evaluate without opening inputs.', text:'The worker holds evaluation keys and ciphertexts, never a client secret. It re-checks every input commitment before computing. The TFHE-rs jobs, the fused NTT kernel and the end-to-end GPU bootstrap passed recorded correctness checks; a production worker network is not yet implemented.'},
+    {kicker:'STAGE 03 · DEPLOYED ON PREVIEW', title:'Bind and verify the outcome.', text:'Only the worker named when the job opened can settle it, posting the output digest and an attestation digest; the Preview run was verified through the indexer. Hashes alone do not prove correct FHE execution, and threshold decryption is still unresolved.'}
   ];
   const stageButtons = $$('.arch-stage');
   stageButtons.forEach(button => button.addEventListener('click', () => {
