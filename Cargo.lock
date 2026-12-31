@@ -92,6 +92,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "umbra-court-web"
+version = "0.1.0"
+dependencies = [
+ "umbra-court",
+]
+
+[[package]]
 name = "umbra-cuda"
 version = "0.1.0"
 dependencies = [

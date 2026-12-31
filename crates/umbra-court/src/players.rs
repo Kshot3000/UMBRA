@@ -49,9 +49,12 @@ impl Worker<'_> {
                 let pages = self.pages(*gate, *segment, lie(*gate));
                 concat(&page_roots(&pages))
             }
-            Turn::ShowPage { gate, segment, page, .. } => {
-                words(&self.pages(*gate, *segment, lie(*gate))[*page])
-            }
+            Turn::ShowPage {
+                gate,
+                segment,
+                page,
+                ..
+            } => words(&self.pages(*gate, *segment, lie(*gate))[*page]),
             Turn::ShowRotations { gate, .. } => rotation_bytes(&self.trace.gates[*gate].rotations),
             Turn::ShowSums { gate, rotation, .. } => {
                 let operands = self.job.operands(*gate, |g| &self.trace.gates[g].result);
@@ -70,11 +73,20 @@ impl Worker<'_> {
 }
 
 fn page_roots(pages: &[Vec<u32>]) -> Vec<Hash> {
-    pages.iter().enumerate().map(|(p, w)| page_root(p, w)).collect()
+    pages
+        .iter()
+        .enumerate()
+        .map(|(p, w)| page_root(p, w))
+        .collect()
 }
 
 /// The accumulator that segment `segment` (from 1) starts from.
-fn accumulator_before(job: &Job, rotations: &Rotations, segment: usize, lie: Option<Lie>) -> Box<RingCt> {
+fn accumulator_before(
+    job: &Job,
+    rotations: &Rotations,
+    segment: usize,
+    lie: Option<Lie>,
+) -> Box<RingCt> {
     let mut acc = first_accumulator(rotations[SMALL_N]);
     for s in 0..segment - 1 {
         match lie.map(|l| l.place) {
@@ -152,23 +164,43 @@ impl Watcher<'_> {
                         spec_path: path(specs, index),
                     }));
                 }
-                Reply::Move(Move::Pick { index, child, path: path_up })
+                Reply::Move(Move::Pick {
+                    index,
+                    child,
+                    path: path_up,
+                })
             }
             Turn::PickSegment { gate, .. } => {
                 let index = first_difference(&shown.segments, &own.gates[gate].nodes)?;
                 let (child, path) = (shown.segments[index], path(shown.segments.clone(), index));
                 if (child == EMPTY) != (index > SEGMENTS) {
-                    return Some(Reply::Refute(Refutation::SegmentShape { index, child, path }));
+                    return Some(Reply::Refute(Refutation::SegmentShape {
+                        index,
+                        child,
+                        path,
+                    }));
                 }
                 Reply::Move(Move::Pick { index, child, path })
             }
             Turn::PickPage { gate, segment, .. } => {
                 let honest = concat(&page_roots(&self.pages(gate, segment)));
                 let same = |(x, y): (&[u8], &[u8])| x != y;
-                let index = shown.pages.chunks(32).zip(honest.chunks(32)).position(same)?;
-                Reply::Move(Move::PickPage { index, pages: shown.pages.clone() })
+                let index = shown
+                    .pages
+                    .chunks(32)
+                    .zip(honest.chunks(32))
+                    .position(same)?;
+                Reply::Move(Move::PickPage {
+                    index,
+                    pages: shown.pages.clone(),
+                })
             }
-            Turn::ProveWord { gate, segment, page, .. } => {
+            Turn::ProveWord {
+                gate,
+                segment,
+                page,
+                ..
+            } => {
                 let pages = self.pages(gate, segment);
                 let honest = words(&pages[page]);
                 let at = first_difference(&shown.last, &honest)? / 4;
@@ -240,7 +272,15 @@ impl Watcher<'_> {
 
     /// Opens what word `at` of a page depends on, right or wrong. `pages` are
     /// all the segment's pages.
-    pub fn word_proof(&self, shown: &Shown, gate: usize, segment: usize, page: usize, at: usize, pages: &[Vec<u32>]) -> Proof {
+    pub fn word_proof(
+        &self,
+        shown: &Shown,
+        gate: usize,
+        segment: usize,
+        page: usize,
+        at: usize,
+        pages: &[Vec<u32>],
+    ) -> Proof {
         let rotations = &self.trace.gates[gate].rotations;
         let (in_segment, number) = (page / PAGES, page % PAGES);
         let step = (segment - 1) * STRIDE + in_segment;
@@ -358,7 +398,10 @@ pub fn dispute(roots: &Roots, worker: &Worker, watcher: &Watcher) -> Dispute {
                 Reply::Move(step) => step,
                 Reply::Refute(refutation) => {
                     crate::court::settle(roots, &turn, &refutation).expect("the proof holds");
-                    return Dispute { moves, end: Some((turn, refutation)) };
+                    return Dispute {
+                        moves,
+                        end: Some((turn, refutation)),
+                    };
                 }
                 Reply::Nothing => return Dispute { moves, end: None },
             }

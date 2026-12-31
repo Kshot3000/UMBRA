@@ -1,0 +1,33 @@
+run 1
+evaluation key        488.861947ms, 67 MB
+encrypt a bid         181.557µs
+key switch            2.422356ms
+gate                  30.01991ms
+gate with its trace   30.808786ms
+segment of 8 steps    226.396µs
+hash one accumulator  18.645µs
+hashes to a gate      100
+auction, 100 gates    1.634419376s on 4 threads
+key trees, once       97.853062ms
+run 2
+evaluation key        503.900667ms, 67 MB
+encrypt a bid         191.124µs
+key switch            2.112176ms
+gate                  28.765874ms
+gate with its trace   31.573312ms
+segment of 8 steps    277.805µs
+hash one accumulator  18.713µs
+hashes to a gate      100
+auction, 100 gates    1.555646282s on 4 threads
+key trees, once       96.334824ms
+run 3
+evaluation key        453.874121ms, 67 MB
+encrypt a bid         167.38µs
+key switch            1.792655ms
+gate                  35.882024ms
+gate with its trace   38.718033ms
+segment of 8 steps    308.384µs
+hash one accumulator  20.749µs
+hashes to a gate      100
+auction, 100 gates    1.591383339s on 4 threads
+key trees, once       97.665647ms

@@ -1,0 +1,699 @@
+{
+ "note": "Lucid Evolution emulator, not a network. Written by contracts/cardano/emulator/run.mjs.",
+ "gates": 100,
+ "limits": {
+  "maxTxSize": 16384,
+  "maxTxExMem": 14000000,
+  "maxTxExSteps": 10000000000
+ },
+ "refusals": 201,
+ "publish": {
+  "what": "publish the contract, once",
+  "bytes": 11662,
+  "mem": 0,
+  "steps": 0,
+  "fee": 668685
+ },
+ "cases": [
+  {
+   "what": "an honest worker, nobody objects",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 919,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383863
+    },
+    {
+     "what": "the window closes, the worker is paid",
+     "bytes": 900,
+     "mem": 232568,
+     "steps": 89729056,
+     "fee": 386211
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a transformed digit",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383907
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 205073,
+     "steps": 78308202,
+     "fee": 384637
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2629313,
+     "steps": 865091001,
+     "fee": 951899
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 317321,
+     "steps": 113383747,
+     "fee": 407767
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1441949,
+     "steps": 478993381,
+     "fee": 671322
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1208,
+     "mem": 318954,
+     "steps": 114866519,
+     "fee": 406560
+    },
+    {
+     "what": "worker shows",
+     "bytes": 6214,
+     "mem": 274137,
+     "steps": 114966696,
+     "fee": 624245
+    },
+    {
+     "what": "challenger points",
+     "bytes": 6252,
+     "mem": 235740,
+     "steps": 102085902,
+     "fee": 622773
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3049,
+     "mem": 583362,
+     "steps": 211349255,
+     "fee": 509777
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 7752,
+     "mem": 1328304,
+     "steps": 537019492,
+     "fee": 783173
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a digit at the start of a segment",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383907
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2629313,
+     "steps": 865091001,
+     "fee": 951899
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 317321,
+     "steps": 113383747,
+     "fee": 407767
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1441949,
+     "steps": 478993381,
+     "fee": 671322
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1208,
+     "mem": 315060,
+     "steps": 112289042,
+     "fee": 406150
+    },
+    {
+     "what": "worker shows",
+     "bytes": 6214,
+     "mem": 274137,
+     "steps": 114966696,
+     "fee": 624245
+    },
+    {
+     "what": "challenger points",
+     "bytes": 6250,
+     "mem": 235740,
+     "steps": 102085902,
+     "fee": 622685
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3048,
+     "mem": 587256,
+     "steps": 213926732,
+     "fee": 510143
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 8912,
+     "mem": 1673270,
+     "steps": 647978917,
+     "fee": 862117
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a product with the key",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 191807,
+     "steps": 72495653,
+     "fee": 383497
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2629313,
+     "steps": 865091001,
+     "fee": 951899
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 321215,
+     "steps": 115961224,
+     "fee": 408177
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1438055,
+     "steps": 476415904,
+     "fee": 670912
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1208,
+     "mem": 318954,
+     "steps": 114866519,
+     "fee": 406560
+    },
+    {
+     "what": "worker shows",
+     "bytes": 6214,
+     "mem": 270243,
+     "steps": 112389219,
+     "fee": 623835
+    },
+    {
+     "what": "challenger points",
+     "bytes": 6252,
+     "mem": 235740,
+     "steps": 102085902,
+     "fee": 622773
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3049,
+     "mem": 587256,
+     "steps": 213926732,
+     "fee": 510187
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 9136,
+     "mem": 2032367,
+     "steps": 803205868,
+     "fee": 903885
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a half-inverted product",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383907
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 205073,
+     "steps": 78308202,
+     "fee": 384637
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2629313,
+     "steps": 865091001,
+     "fee": 951899
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 317321,
+     "steps": 113383747,
+     "fee": 407767
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1441949,
+     "steps": 478993381,
+     "fee": 671322
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1208,
+     "mem": 318954,
+     "steps": 114866519,
+     "fee": 406560
+    },
+    {
+     "what": "worker shows",
+     "bytes": 6214,
+     "mem": 270243,
+     "steps": 112389219,
+     "fee": 623835
+    },
+    {
+     "what": "challenger points",
+     "bytes": 6252,
+     "mem": 239634,
+     "steps": 104663379,
+     "fee": 623184
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3049,
+     "mem": 416246,
+     "steps": 153727602,
+     "fee": 495980
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 6688,
+     "mem": 632331,
+     "steps": 250405870,
+     "fee": 675534
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about an accumulator word",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383907
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2625419,
+     "steps": 862513524,
+     "fee": 951488
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 321215,
+     "steps": 115961224,
+     "fee": 408177
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1438055,
+     "steps": 476415904,
+     "fee": 670912
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1208,
+     "mem": 318954,
+     "steps": 114866519,
+     "fee": 406560
+    },
+    {
+     "what": "worker shows",
+     "bytes": 6214,
+     "mem": 270243,
+     "steps": 112389219,
+     "fee": 623835
+    },
+    {
+     "what": "challenger points",
+     "bytes": 6252,
+     "mem": 239634,
+     "steps": 104663379,
+     "fee": 623184
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3049,
+     "mem": 416246,
+     "steps": 153727602,
+     "fee": 495980
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 7004,
+     "mem": 806494,
+     "steps": 322754948,
+     "fee": 704704
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a running sum",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 191807,
+     "steps": 72495653,
+     "fee": 383497
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2625419,
+     "steps": 862513524,
+     "fee": 951488
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 321215,
+     "steps": 115961224,
+     "fee": 408177
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1441949,
+     "steps": 478993381,
+     "fee": 671322
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1206,
+     "mem": 314396,
+     "steps": 111968986,
+     "fee": 406000
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3045,
+     "mem": 409281,
+     "steps": 151240764,
+     "fee": 495222
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1182,
+     "mem": 303589,
+     "steps": 110176395,
+     "fee": 404191
+    },
+    {
+     "what": "worker shows",
+     "bytes": 1137,
+     "mem": 239326,
+     "steps": 90503231,
+     "fee": 397085
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 5389,
+     "mem": 3609671,
+     "steps": 1409039156,
+     "fee": 873708
+    }
+   ]
+  },
+  {
+   "what": "a worker lies about a rotation",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 191807,
+     "steps": 72495653,
+     "fee": 383497
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 205073,
+     "steps": 78308202,
+     "fee": 384637
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2625419,
+     "steps": 862513524,
+     "fee": 951488
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1240,
+     "mem": 317321,
+     "steps": 113383747,
+     "fee": 407767
+    },
+    {
+     "what": "worker shows",
+     "bytes": 5156,
+     "mem": 1441949,
+     "steps": 478993381,
+     "fee": 671322
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1206,
+     "mem": 314396,
+     "steps": 111968986,
+     "fee": 406000
+    },
+    {
+     "what": "worker shows",
+     "bytes": 3045,
+     "mem": 413175,
+     "steps": 153818241,
+     "fee": 495633
+    },
+    {
+     "what": "challenger points",
+     "bytes": 1178,
+     "mem": 299695,
+     "steps": 107598918,
+     "fee": 403605
+    },
+    {
+     "what": "worker shows",
+     "bytes": 1135,
+     "mem": 239326,
+     "steps": 90503231,
+     "fee": 396997
+    },
+    {
+     "what": "challenger proves the lie",
+     "bytes": 1397,
+     "mem": 425207,
+     "steps": 154306672,
+     "fee": 423850
+    }
+   ]
+  },
+  {
+   "what": "a worker that stops answering",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 195701,
+     "steps": 75073130,
+     "fee": 383907
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "the worker is out of time",
+     "bytes": 877,
+     "mem": 265676,
+     "steps": 101897617,
+     "fee": 387987
+    }
+   ]
+  },
+  {
+   "what": "a challenger that has nothing to show",
+   "steps": [
+    {
+     "what": "post a job",
+     "bytes": 809,
+     "mem": 181481,
+     "steps": 68642332,
+     "fee": 377739
+    },
+    {
+     "what": "claim it, with a bond",
+     "bytes": 920,
+     "mem": 191807,
+     "steps": 72495653,
+     "fee": 383497
+    },
+    {
+     "what": "dispute the claim",
+     "bytes": 919,
+     "mem": 201179,
+     "steps": 75730725,
+     "fee": 384227
+    },
+    {
+     "what": "worker shows",
+     "bytes": 9343,
+     "mem": 2629313,
+     "steps": 865091001,
+     "fee": 951899
+    },
+    {
+     "what": "the challenger is out of time",
+     "bytes": 940,
+     "mem": 269467,
+     "steps": 102754201,
+     "fee": 391039
+    },
+    {
+     "what": "the window closes, the worker is paid",
+     "bytes": 900,
+     "mem": 232568,
+     "steps": 89729056,
+     "fee": 386211
+    }
+   ]
+  }
+ ]
+}

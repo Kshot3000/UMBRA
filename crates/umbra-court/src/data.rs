@@ -26,7 +26,9 @@ pub fn bytes(b: &[u8]) -> Data {
     if b.len() <= 64 {
         return [head(2, b.len()), b.to_vec()].concat();
     }
-    let pieces = b.chunks(64).flat_map(|c| [head(2, c.len()), c.to_vec()].concat());
+    let pieces = b
+        .chunks(64)
+        .flat_map(|c| [head(2, c.len()), c.to_vec()].concat());
     [0x5f].into_iter().chain(pieces).chain([0xff]).collect()
 }
 
@@ -65,7 +67,10 @@ fn before(b: &Before) -> Data {
 
 fn proof(p: &Proof) -> Data {
     match p {
-        Proof::Half { rotation, before: b } => constr(0, [opening(rotation), before(b)]),
+        Proof::Half {
+            rotation,
+            before: b,
+        } => constr(0, [opening(rotation), before(b)]),
         Proof::Product { halves, key } => constr(1, [openings(halves), opening(key)]),
         Proof::HalfBack { product } => constr(2, [opening(product)]),
         Proof::Accumulator { back, before: b } => constr(3, [opening(back), before(b)]),
@@ -82,19 +87,38 @@ fn sum_proof(p: &SumProof) -> Data {
 
 pub fn refutation(r: &Refutation) -> Data {
     match r {
-        Refutation::Word { at, leaf, pages, proof: p } => {
-            constr(0, [int(*at), opening(leaf), bytes(pages), proof(p)])
-        }
-        Refutation::Sum { chunk, sums, proof: p } => {
-            constr(1, [int(*chunk), bytes(sums), sum_proof(p)])
-        }
-        Refutation::GateShape { index, child, path: p, spec, spec_path } => constr(
+        Refutation::Word {
+            at,
+            leaf,
+            pages,
+            proof: p,
+        } => constr(0, [int(*at), opening(leaf), bytes(pages), proof(p)]),
+        Refutation::Sum {
+            chunk,
+            sums,
+            proof: p,
+        } => constr(1, [int(*chunk), bytes(sums), sum_proof(p)]),
+        Refutation::GateShape {
+            index,
+            child,
+            path: p,
+            spec,
+            spec_path,
+        } => constr(
             2,
-            [int(*index), bytes(child), path(p), bytes(spec), path(spec_path)],
+            [
+                int(*index),
+                bytes(child),
+                path(p),
+                bytes(spec),
+                path(spec_path),
+            ],
         ),
-        Refutation::SegmentShape { index, child, path: p } => {
-            constr(3, [int(*index), bytes(child), path(p)])
-        }
+        Refutation::SegmentShape {
+            index,
+            child,
+            path: p,
+        } => constr(3, [int(*index), bytes(child), path(p)]),
         Refutation::UnusedRotation { index, leaf } => constr(4, [int(*index), opening(leaf)]),
     }
 }
@@ -108,30 +132,56 @@ pub fn turn(t: &Turn) -> Data {
         Turn::PickGate => constr(1, []),
         Turn::ShowSegments { gate, node } => constr(2, [i(gate), bytes(node)]),
         Turn::PickSegment { gate, node } => constr(3, [i(gate), bytes(node)]),
-        Turn::ShowPages { gate, segment, node } => constr(4, [i(gate), i(segment), bytes(node)]),
-        Turn::PickPage { gate, segment, pages } => constr(5, [i(gate), i(segment), bytes(pages)]),
-        Turn::ShowPage { gate, segment, pages, page, node } => constr(
-            6,
-            [i(gate), i(segment), bytes(pages), i(page), bytes(node)],
-        ),
-        Turn::ProveWord { gate, segment, pages, page } => {
-            late(7, vec![i(gate), i(segment), bytes(pages), i(page)])
-        }
+        Turn::ShowPages {
+            gate,
+            segment,
+            node,
+        } => constr(4, [i(gate), i(segment), bytes(node)]),
+        Turn::PickPage {
+            gate,
+            segment,
+            pages,
+        } => constr(5, [i(gate), i(segment), bytes(pages)]),
+        Turn::ShowPage {
+            gate,
+            segment,
+            pages,
+            page,
+            node,
+        } => constr(6, [i(gate), i(segment), bytes(pages), i(page), bytes(node)]),
+        Turn::ProveWord {
+            gate,
+            segment,
+            pages,
+            page,
+        } => late(7, vec![i(gate), i(segment), bytes(pages), i(page)]),
         Turn::ShowRotations { gate, node } => late(8, vec![i(gate), bytes(node)]),
         Turn::PickRotation { gate, node } => late(9, vec![i(gate), bytes(node)]),
-        Turn::ShowSums { gate, rotation, value } => {
-            late(10, vec![i(gate), i(rotation), int(*value as usize)])
-        }
-        Turn::ProveSum { gate, rotation, value, sums } => {
-            late(11, vec![i(gate), i(rotation), int(*value as usize), bytes(sums)])
-        }
+        Turn::ShowSums {
+            gate,
+            rotation,
+            value,
+        } => late(10, vec![i(gate), i(rotation), int(*value as usize)]),
+        Turn::ProveSum {
+            gate,
+            rotation,
+            value,
+            sums,
+        } => late(
+            11,
+            vec![i(gate), i(rotation), int(*value as usize), bytes(sums)],
+        ),
     }
 }
 
 pub fn step(m: &Move) -> Data {
     match m {
         Move::Show(b) => constr(0, [bytes(b)]),
-        Move::Pick { index, child, path: p } => constr(1, [int(*index), bytes(child), path(p)]),
+        Move::Pick {
+            index,
+            child,
+            path: p,
+        } => constr(1, [int(*index), bytes(child), path(p)]),
         Move::PickPage { index, pages } => constr(2, [int(*index), bytes(pages)]),
         Move::PickRotation { index, leaf } => constr(3, [int(*index), opening(leaf)]),
     }

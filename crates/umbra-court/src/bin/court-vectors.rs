@@ -23,7 +23,10 @@ const FILE: &str = concat!(
 );
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold("#\"".to_string(), |s, b| s + &format!("{b:02x}")) + "\""
+    bytes
+        .iter()
+        .fold("#\"".to_string(), |s, b| s + &format!("{b:02x}"))
+        + "\""
 }
 
 fn list(items: impl Iterator<Item = String>) -> String {
@@ -35,7 +38,11 @@ fn path(p: &[Hash]) -> String {
 }
 
 fn opening(o: &Opening) -> String {
-    format!("Opening {{ data: {}, path: {} }}", hex(&o.data), path(&o.path))
+    format!(
+        "Opening {{ data: {}, path: {} }}",
+        hex(&o.data),
+        path(&o.path)
+    )
 }
 
 fn openings(o: &[Opening]) -> String {
@@ -52,15 +59,30 @@ fn before(b: &Before) -> String {
 
 fn proof(p: &Proof) -> String {
     match p {
-        Proof::Half { rotation, before: b } => {
-            format!("Half {{ rotation: {}, before: {} }}", opening(rotation), before(b))
+        Proof::Half {
+            rotation,
+            before: b,
+        } => {
+            format!(
+                "Half {{ rotation: {}, before: {} }}",
+                opening(rotation),
+                before(b)
+            )
         }
         Proof::Product { halves, key } => {
-            format!("Product {{ halves: {}, key: {} }}", openings(halves), opening(key))
+            format!(
+                "Product {{ halves: {}, key: {} }}",
+                openings(halves),
+                opening(key)
+            )
         }
         Proof::HalfBack { product } => format!("HalfBack {{ product: {} }}", opening(product)),
         Proof::Accumulator { back, before: b } => {
-            format!("Accumulator {{ back: {}, before: {} }}", opening(back), before(b))
+            format!(
+                "Accumulator {{ back: {}, before: {} }}",
+                opening(back),
+                before(b)
+            )
         }
     }
 }
@@ -79,31 +101,53 @@ fn sum_proof(p: &SumProof) -> String {
 
 fn refutation(r: &Refutation) -> String {
     match r {
-        Refutation::Word { at, leaf, pages, proof: p } => format!(
+        Refutation::Word {
+            at,
+            leaf,
+            pages,
+            proof: p,
+        } => format!(
             "Word {{ at: {at}, leaf: {}, page_roots: {}, proof: {} }}",
             opening(leaf),
             hex(pages),
             proof(p)
         ),
-        Refutation::Sum { chunk, sums, proof: p } => format!(
+        Refutation::Sum {
+            chunk,
+            sums,
+            proof: p,
+        } => format!(
             "Sum {{ chunk: {chunk}, sums: {}, proof: {} }}",
             hex(sums),
             sum_proof(p)
         ),
-        Refutation::GateShape { index, child, path: p, spec, spec_path } => format!(
+        Refutation::GateShape {
+            index,
+            child,
+            path: p,
+            spec,
+            spec_path,
+        } => format!(
             "GateShape {{ index: {index}, child: {}, path: {}, spec: {}, spec_path: {} }}",
             hex(child),
             path(p),
             hex(spec),
             path(spec_path)
         ),
-        Refutation::SegmentShape { index, child, path: p } => format!(
+        Refutation::SegmentShape {
+            index,
+            child,
+            path: p,
+        } => format!(
             "SegmentShape {{ index: {index}, child: {}, path: {} }}",
             hex(child),
             path(p)
         ),
         Refutation::UnusedRotation { index, leaf } => {
-            format!("UnusedRotation {{ index: {index}, leaf: {} }}", opening(leaf))
+            format!(
+                "UnusedRotation {{ index: {index}, leaf: {} }}",
+                opening(leaf)
+            )
         }
     }
 }
@@ -118,20 +162,39 @@ fn turn(t: &Turn) -> String {
         Turn::PickSegment { gate, node } => {
             format!("PickSegment {{ gate: {gate}, node: {} }}", hex(node))
         }
-        Turn::ShowPages { gate, segment, node } => format!(
+        Turn::ShowPages {
+            gate,
+            segment,
+            node,
+        } => format!(
             "ShowPages {{ gate: {gate}, segment: {segment}, node: {} }}",
             hex(node)
         ),
-        Turn::PickPage { gate, segment, pages } => format!(
+        Turn::PickPage {
+            gate,
+            segment,
+            pages,
+        } => format!(
             "PickPage {{ gate: {gate}, segment: {segment}, roots: {} }}",
             hex(pages)
         ),
-        Turn::ShowPage { gate, segment, pages, page, node } => format!(
+        Turn::ShowPage {
+            gate,
+            segment,
+            pages,
+            page,
+            node,
+        } => format!(
             "ShowPage {{ gate: {gate}, segment: {segment}, roots: {}, page: {page}, node: {} }}",
             hex(pages),
             hex(node)
         ),
-        Turn::ProveWord { gate, segment, pages, page } => format!(
+        Turn::ProveWord {
+            gate,
+            segment,
+            pages,
+            page,
+        } => format!(
             "ProveWord {{ gate: {gate}, segment: {segment}, roots: {}, page: {page} }}",
             hex(pages)
         ),
@@ -141,10 +204,19 @@ fn turn(t: &Turn) -> String {
         Turn::PickRotation { gate, node } => {
             format!("PickRotation {{ gate: {gate}, node: {} }}", hex(node))
         }
-        Turn::ShowSums { gate, rotation, value } => {
+        Turn::ShowSums {
+            gate,
+            rotation,
+            value,
+        } => {
             format!("ShowSums {{ gate: {gate}, rotation: {rotation}, value: {value} }}")
         }
-        Turn::ProveSum { gate, rotation, value, sums } => format!(
+        Turn::ProveSum {
+            gate,
+            rotation,
+            value,
+            sums,
+        } => format!(
             "ProveSum {{ gate: {gate}, rotation: {rotation}, value: {value}, sums: {} }}",
             hex(sums)
         ),
@@ -154,7 +226,11 @@ fn turn(t: &Turn) -> String {
 fn step(m: &Move) -> String {
     match m {
         Move::Show(bytes) => format!("Show({})", hex(bytes)),
-        Move::Pick { index, child, path: p } => format!(
+        Move::Pick {
+            index,
+            child,
+            path: p,
+        } => format!(
             "Pick {{ index: {index}, child: {}, path: {} }}",
             hex(child),
             path(p)
@@ -184,11 +260,18 @@ struct Out(String);
 impl Out {
     fn case(&mut self, name: &str, r: &Roots, t: &Turn, end: &Refutation) {
         let (r, t, end) = (roots(r), turn(t), refutation(end));
-        writeln!(self.0, "\npub fn {name}() -> (Roots, Turn, Refutation) {{\n  ({r}, {t}, {end})\n}}").unwrap();
+        writeln!(
+            self.0,
+            "\npub fn {name}() -> (Roots, Turn, Refutation) {{\n  ({r}, {t}, {end})\n}}"
+        )
+        .unwrap();
     }
 
     fn game(&mut self, name: &str, r: &Roots, d: &Dispute) {
-        let moves = d.moves.iter().map(|(t, m)| format!("({}, {})", turn(t), step(m)));
+        let moves = d
+            .moves
+            .iter()
+            .map(|(t, m)| format!("({}, {})", turn(t), step(m)));
         let (last, _) = d.end.as_ref().expect("the worker lost");
         let (r, moves, last) = (roots(r), list(moves), turn(last));
         writeln!(self.0, "\npub fn {name}() -> (Roots, List<(Turn, Move)>, Turn) {{\n  ({r}, {moves}, {last})\n}}").unwrap();
@@ -212,7 +295,11 @@ fn main() {
     };
     let honest = job.run(4, &[], &|_| {});
     let honest_roots = Roots::new(&job, &keys, honest.root);
-    let watcher = Watcher { job: &job, keys: &keys, trace: &honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &keys,
+        trace: &honest,
+    };
     // The gate that reads the most, latest in the circuit.
     let busy = (0..auction.circuit.gates.len())
         .rev()
@@ -226,7 +313,11 @@ fn main() {
     let play = |lie: Lie| {
         let trace = job.run(4, &[lie], &|_| {});
         let r = Roots::new(&job, &keys, trace.root);
-        let worker = Worker { job: &job, trace, lies: vec![lie] };
+        let worker = Worker {
+            job: &job,
+            trace,
+            lies: vec![lie],
+        };
         (r, dispute(&r, &worker, &watcher))
     };
 
@@ -247,8 +338,16 @@ fn main() {
     };
     for (n, (name, at_step, page)) in words_to_try.into_iter().enumerate() {
         let word = (n * 211 + 37) % N;
-        let place = Place::Word { step: at_step, page, word };
-        let (r, d) = play(Lie { gate: busy, place, by: 1 });
+        let place = Place::Word {
+            step: at_step,
+            page,
+            word,
+        };
+        let (r, d) = play(Lie {
+            gate: busy,
+            place,
+            by: 1,
+        });
         if name == "product" {
             out.game("word_game", &r, &d);
         }
@@ -258,7 +357,11 @@ fn main() {
         // The same word of an honest worker's page.
         let segment = at_step / STRIDE + 1;
         let pages = watcher.pages(busy, segment);
-        let list: Vec<Hash> = pages.iter().enumerate().map(|(p, w)| page_root(p, w)).collect();
+        let list: Vec<Hash> = pages
+            .iter()
+            .enumerate()
+            .map(|(p, w)| page_root(p, w))
+            .collect();
         let page = at_step % STRIDE * PAGES + page;
         let per_leaf = Page::of(page % PAGES).leaf_words();
         let first = word / per_leaf * per_leaf;
@@ -266,12 +369,20 @@ fn main() {
             at: word,
             leaf: Opening {
                 data: words(&pages[page][first..first + per_leaf]),
-                path: merkle::path(page_leaves(&words(&pages[page]), 4 * per_leaf), word / per_leaf),
+                path: merkle::path(
+                    page_leaves(&words(&pages[page]), 4 * per_leaf),
+                    word / per_leaf,
+                ),
             },
             pages: list.concat(),
             proof: watcher.word_proof(&shown(busy), busy, segment, page, word, &pages),
         };
-        let t = Turn::ProveWord { gate: busy, segment, pages: hash(&list.concat()), page };
+        let t = Turn::ProveWord {
+            gate: busy,
+            segment,
+            pages: hash(&list.concat()),
+            page,
+        };
         out.case(&format!("true_{name}"), &honest_roots, &t, &end);
     }
 
@@ -299,9 +410,19 @@ fn main() {
         let operands = job.operands(gate, |g| &honest.gates[g].result);
         let (sums, value) = job.sums(&operands, rotation, None);
         let sums = words(&sums);
-        let t = Turn::ProveSum { gate, rotation, value, sums: hash(&sums) };
+        let t = Turn::ProveSum {
+            gate,
+            rotation,
+            value,
+            sums: hash(&sums),
+        };
         let proof = watcher.sum_proof(&shown(gate), gate, rotation, chunk);
-        out.case(&format!("true_{name}"), &honest_roots, &t, &Refutation::Sum { chunk, sums, proof });
+        out.case(
+            &format!("true_{name}"),
+            &honest_roots,
+            &t,
+            &Refutation::Sum { chunk, sums, proof },
+        );
     }
 
     // Places that must be empty, or must not be.
@@ -309,7 +430,10 @@ fn main() {
     let gate_shape = |index: usize, child: Hash| {
         let mut nodes = honest.gate_roots();
         nodes[index] = child;
-        let r = Roots { trace: merkle::root(nodes.clone()), ..honest_roots };
+        let r = Roots {
+            trace: merkle::root(nodes.clone()),
+            ..honest_roots
+        };
         let end = Refutation::GateShape {
             index,
             child,
@@ -322,8 +446,15 @@ fn main() {
     let segment_shape = |index: usize, child: Hash| {
         let mut nodes = honest.gates[1].nodes.clone();
         nodes[index] = child;
-        let t = Turn::PickSegment { gate: 1, node: merkle::root(nodes.clone()) };
-        let end = Refutation::SegmentShape { index, child, path: merkle::path(nodes, index) };
+        let t = Turn::PickSegment {
+            gate: 1,
+            node: merkle::root(nodes.clone()),
+        };
+        let end = Refutation::SegmentShape {
+            index,
+            child,
+            path: merkle::path(nodes, index),
+        };
         (honest_roots, t, end)
     };
     let rotation_shape = |value: u8| {
@@ -332,7 +463,10 @@ fn main() {
         bytes[2 * index] = value;
         let leaves = page_leaves(&bytes, ROTATION_LEAF);
         let at = 2 * index / ROTATION_LEAF;
-        let t = Turn::PickRotation { gate: 1, node: merkle::root(leaves.clone()) };
+        let t = Turn::PickRotation {
+            gate: 1,
+            node: merkle::root(leaves.clone()),
+        };
         let leaf = Opening {
             data: bytes[at * ROTATION_LEAF..(at + 1) * ROTATION_LEAF].to_vec(),
             path: merkle::path(leaves, at),

@@ -256,11 +256,7 @@ impl Auction {
 
     /// Winner (0 for none) and price from the answer's bits.
     pub fn read(&self, answer: &[bool]) -> (u32, u32) {
-        let number = |bits: &[bool]| {
-            bits.iter()
-                .rev()
-                .fold(0, |acc, &b| acc * 2 + u32::from(b))
-        };
+        let number = |bits: &[bool]| bits.iter().rev().fold(0, |acc, &b| acc * 2 + u32::from(b));
         let (winner, price) = answer.split_at(Self::index_bits(self.bidders));
         (number(winner), number(price))
     }

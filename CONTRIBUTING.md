@@ -21,7 +21,10 @@ rustup run 1.100.1 python scripts/test_local_product.py
 node --check docs/lab-data.js
 node --check docs/umbra.js
 node scripts/test_website.cjs docs
+node scripts/test_court_page.mjs
 ```
+
+The commands for the Cardano contract are at the end of `docs/COURT.md`.
 
 If the Python command is `python3` on the local machine, substitute
 that name. The product gate invokes Cargo using the selected rustup

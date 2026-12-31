@@ -130,7 +130,13 @@ impl Spot<'_> {
     }
 
     /// Columns of polynomial `u` of the accumulator before this step.
-    fn before(&self, roots: &Roots, before: &Before, u: usize, wanted: &[usize]) -> Checked<Vec<[u32; RADIX]>> {
+    fn before(
+        &self,
+        roots: &Roots,
+        before: &Before,
+        u: usize,
+        wanted: &[usize],
+    ) -> Checked<Vec<[u32; RADIX]>> {
         let open = |openings: &[Opening], depth: usize, first: usize, root: Hash| {
             if openings.len() != wanted.len() {
                 return Err(Refusal::Shape);
@@ -187,7 +193,13 @@ fn digit(x: u32, j: usize, bits: u32, drop: u32, count: u32) -> u32 {
 /// The value that word `at` of the page should have.
 pub fn expected(roots: &Roots, spot: &Spot, at: usize, proof: &Proof) -> Checked<u32> {
     match (Page::of(spot.page % PAGES), proof) {
-        (Page::Half(row), Proof::Half { rotation: turn, before }) => {
+        (
+            Page::Half(row),
+            Proof::Half {
+                rotation: turn,
+                before,
+            },
+        ) => {
             let (u, j) = (row / L, row % L);
             let (r, c) = (at / COLS, at % COLS);
             let turn = rotation(roots, spot.gate, turn, spot.step())? as usize;
@@ -248,7 +260,12 @@ pub fn refute(roots: &Roots, spot: &Spot, at: usize, leaf: &Opening, proof: &Pro
     if at >= N {
         return Err(Refusal::Shape);
     }
-    let data = leaf.check(4 * per_leaf, at / per_leaf, kind.depth(), spot.pages[spot.page])?;
+    let data = leaf.check(
+        4 * per_leaf,
+        at / per_leaf,
+        kind.depth(),
+        spot.pages[spot.page],
+    )?;
     // A number that is not below `Q` is wrong whatever it stands for.
     if word(data, at % per_leaf) == expected(roots, spot, at, proof)? {
         return Err(Refusal::NothingWrong);

@@ -12,7 +12,9 @@ use umbra_court::scheme::{Randomness, SecretKey};
 use umbra_court::trace::Job;
 
 fn main() {
-    let runs: u32 = std::env::args().nth(1).map_or(4, |a| a.parse().expect("a number of auctions"));
+    let runs: u32 = std::env::args()
+        .nth(1)
+        .map_or(4, |a| a.parse().expect("a number of auctions"));
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let auction = Auction::new(4, 8, 0);
     // By how many ciphertexts the gate reads.
@@ -32,20 +34,35 @@ fn main() {
                 x >> 16 & 255
             })
             .collect();
-        let inputs: Vec<_> = bids.iter().map(|&b| public.encrypt(&auction.bid(b), &mut rng)).collect();
-        let job = Job { circuit: &auction.circuit, inputs: &inputs, eval: &eval, key: &key };
+        let inputs: Vec<_> = bids
+            .iter()
+            .map(|&b| public.encrypt(&auction.bid(b), &mut rng))
+            .collect();
+        let job = Job {
+            circuit: &auction.circuit,
+            inputs: &inputs,
+            eval: &eval,
+            key: &key,
+        };
         let trace = job.run(threads, &[], &|_| {});
         for (gate, made) in auction.circuit.gates.iter().zip(&trace.gates) {
             drifts[gate.refs.len()].push(secret.drift(&made.rotations));
             worst_output = worst_output.max(secret.noise(&made.result, 0));
         }
-        let answer: Vec<bool> = trace.outputs(&auction.circuit).iter().map(|ct| secret.decrypt(ct, 0)).collect();
+        let answer: Vec<bool> = trace
+            .outputs(&auction.circuit)
+            .iter()
+            .map(|ct| secret.decrypt(ct, 0))
+            .collect();
         let price = *bids.iter().max().expect("four bids");
         let winner = bids.iter().position(|&b| b == price).expect("somebody won") as u32 + 1;
         let want = if price == 0 { (0, 0) } else { (winner, price) };
         assert_eq!(auction.read(&answer), want, "bids {bids:?}");
     }
-    println!("{runs} auctions, every answer right; a gate is wrong at a drift of {}", N / 4);
+    println!(
+        "{runs} auctions, every answer right; a gate is wrong at a drift of {}",
+        N / 4
+    );
     for (refs, d) in drifts.iter().enumerate().filter(|(_, d)| !d.is_empty()) {
         let count = d.len() as f64;
         let std = (d.iter().map(|&x| (x * x) as f64).sum::<f64>() / count).sqrt();
@@ -55,5 +72,8 @@ fn main() {
             N as f64 / 4.0 / std
         );
     }
-    println!("output noise at most {:.4} of what would flip a bit", worst_output);
+    println!(
+        "output noise at most {:.4} of what would flip a bit",
+        worst_output
+    );
 }

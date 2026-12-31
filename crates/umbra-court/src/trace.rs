@@ -198,7 +198,10 @@ pub struct Trace {
 impl Trace {
     pub fn new(gates: Vec<GateTrace>) -> Self {
         let roots = merkle::pad(gates.iter().map(|g| g.root).collect(), GATE_DEPTH);
-        Trace { root: merkle::root(roots), gates }
+        Trace {
+            root: merkle::root(roots),
+            gates,
+        }
     }
 
     pub fn gate_roots(&self) -> Vec<Hash> {
@@ -343,10 +346,19 @@ impl<'a> Job<'a> {
             let keep = |mut page: Vec<u32>, pages: &mut Vec<Vec<u32>>| {
                 let number = pages.len() - first;
                 match lie.map(|l| (l.place, l.by)) {
-                    Some((Place::Word { step: s, page: p, word }, by)) if (s, p) == (step, number) => {
+                    Some((
+                        Place::Word {
+                            step: s,
+                            page: p,
+                            word,
+                        },
+                        by,
+                    )) if (s, p) == (step, number) => {
                         page[word] = add(page[word], by);
                     }
-                    Some((Place::Result, message)) if step == SMALL_N - 1 && number >= PAGES - POLYS => {
+                    Some((Place::Result, message))
+                        if step == SMALL_N - 1 && number >= PAGES - POLYS =>
+                    {
                         page.fill(0);
                         if number == PAGES - 1 {
                             page[0] = message;
@@ -359,7 +371,9 @@ impl<'a> Job<'a> {
             for row in 0..ROWS {
                 let (u, j) = (row / L, row % L);
                 let digits: Vec<u32> = (0..N)
-                    .map(|i| from_signed(ring_digit(turned_minus(&acc[u], rotations[step], i), j) as i64))
+                    .map(|i| {
+                        from_signed(ring_digit(turned_minus(&acc[u], rotations[step], i), j) as i64)
+                    })
                     .collect();
                 let page = (0..N).map(|w| {
                     let (r, c) = (w / COLS, w % COLS);
@@ -386,7 +400,9 @@ impl<'a> Job<'a> {
             for v in 0..POLYS {
                 let page = (0..N).map(|w| {
                     let key = self.key.bsk_leaf(step, w / COLS + RADIX * (w % COLS));
-                    (0..ROWS).fold(0, |sum, row| add(sum, mul(values[row][w], key[row * POLYS + v])))
+                    (0..ROWS).fold(0, |sum, row| {
+                        add(sum, mul(values[row][w], key[row * POLYS + v]))
+                    })
                 });
                 keep(page.collect(), &mut pages);
             }

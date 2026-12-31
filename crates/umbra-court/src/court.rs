@@ -24,22 +24,62 @@ pub enum Turn {
     /// The challenger names a gate.
     PickGate,
     /// The worker shows the nodes of one gate.
-    ShowSegments { gate: usize, node: Hash },
-    PickSegment { gate: usize, node: Hash },
+    ShowSegments {
+        gate: usize,
+        node: Hash,
+    },
+    PickSegment {
+        gate: usize,
+        node: Hash,
+    },
     /// The worker shows the page roots of one segment.
-    ShowPages { gate: usize, segment: usize, node: Hash },
-    PickPage { gate: usize, segment: usize, pages: Hash },
+    ShowPages {
+        gate: usize,
+        segment: usize,
+        node: Hash,
+    },
+    PickPage {
+        gate: usize,
+        segment: usize,
+        pages: Hash,
+    },
     /// The worker shows one page.
-    ShowPage { gate: usize, segment: usize, pages: Hash, page: usize, node: Hash },
+    ShowPage {
+        gate: usize,
+        segment: usize,
+        pages: Hash,
+        page: usize,
+        node: Hash,
+    },
     /// The challenger proves that a word of it is wrong.
-    ProveWord { gate: usize, segment: usize, pages: Hash, page: usize },
+    ProveWord {
+        gate: usize,
+        segment: usize,
+        pages: Hash,
+        page: usize,
+    },
     /// The worker shows a gate's rotations.
-    ShowRotations { gate: usize, node: Hash },
-    PickRotation { gate: usize, node: Hash },
+    ShowRotations {
+        gate: usize,
+        node: Hash,
+    },
+    PickRotation {
+        gate: usize,
+        node: Hash,
+    },
     /// The worker shows the running sums of one rotation.
-    ShowSums { gate: usize, rotation: usize, value: u32 },
+    ShowSums {
+        gate: usize,
+        rotation: usize,
+        value: u32,
+    },
     /// The challenger proves that one of them is wrong.
-    ProveSum { gate: usize, rotation: usize, value: u32, sums: Hash },
+    ProveSum {
+        gate: usize,
+        rotation: usize,
+        value: u32,
+        sums: Hash,
+    },
 }
 
 impl Turn {
@@ -62,7 +102,11 @@ pub enum Move {
     /// The worker's side: always just the bytes asked for.
     Show(Vec<u8>),
     /// Child `index` of the node shown.
-    Pick { index: usize, child: Hash, path: Vec<Hash> },
+    Pick {
+        index: usize,
+        child: Hash,
+        path: Vec<Hash>,
+    },
     /// Page `index` of the list shown.
     PickPage { index: usize, pages: Vec<u8> },
     /// Rotation `index`, with its leaf.
@@ -72,13 +116,32 @@ pub enum Move {
 /// What ends a dispute in the challenger's favour.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refutation {
-    Word { at: usize, leaf: Opening, pages: Vec<u8>, proof: Proof },
-    Sum { chunk: usize, sums: Vec<u8>, proof: SumProof },
+    Word {
+        at: usize,
+        leaf: Opening,
+        pages: Vec<u8>,
+        proof: Proof,
+    },
+    Sum {
+        chunk: usize,
+        sums: Vec<u8>,
+        proof: SumProof,
+    },
     /// The trace has a gate where the circuit has none, or the other way round.
     /// `spec` is the circuit's leaf.
-    GateShape { index: usize, child: Hash, path: Vec<Hash>, spec: Hash, spec_path: Vec<Hash> },
+    GateShape {
+        index: usize,
+        child: Hash,
+        path: Vec<Hash>,
+        spec: Hash,
+        spec_path: Vec<Hash>,
+    },
     /// A node of a gate is missing, or there is one after the last segment.
-    SegmentShape { index: usize, child: Hash, path: Vec<Hash> },
+    SegmentShape {
+        index: usize,
+        child: Hash,
+        path: Vec<Hash>,
+    },
     /// A rotation after the last is not zero.
     UnusedRotation { index: usize, leaf: Opening },
 }
@@ -123,7 +186,10 @@ pub fn play(roots: &Roots, turn: &Turn, step: &Move) -> Checked<Turn> {
             opens(*child, *index, path, GATE_DEPTH, roots.trace)?;
             // Nobody can show what is behind an empty place.
             must(*child != EMPTY)?;
-            Ok(Turn::ShowSegments { gate: *index, node: *child })
+            Ok(Turn::ShowSegments {
+                gate: *index,
+                node: *child,
+            })
         }
         (Turn::ShowSegments { gate, node }, Move::Show(bytes)) => {
             must(merkle::root(nodes(bytes, 1 << SEGMENT_DEPTH)?) == node)?;
@@ -134,28 +200,73 @@ pub fn play(roots: &Roots, turn: &Turn, step: &Move) -> Checked<Turn> {
             must(*child != EMPTY)?;
             match *index {
                 0 => Ok(Turn::ShowRotations { gate, node: *child }),
-                segment if segment <= SEGMENTS => {
-                    Ok(Turn::ShowPages { gate, segment, node: *child })
-                }
+                segment if segment <= SEGMENTS => Ok(Turn::ShowPages {
+                    gate,
+                    segment,
+                    node: *child,
+                }),
                 _ => Err(Refusal::Shape),
             }
         }
-        (Turn::ShowPages { gate, segment, node }, Move::Show(bytes)) => {
+        (
+            Turn::ShowPages {
+                gate,
+                segment,
+                node,
+            },
+            Move::Show(bytes),
+        ) => {
             // The last four pages are the accumulator that was committed to.
             // The others are new, and the worker is bound to them from here.
             let list = nodes(bytes, SEGMENT_PAGES)?;
             must(merkle::root(list[SEGMENT_PAGES - POLYS..].to_vec()) == node)?;
-            Ok(Turn::PickPage { gate, segment, pages: hash(bytes) })
+            Ok(Turn::PickPage {
+                gate,
+                segment,
+                pages: hash(bytes),
+            })
         }
-        (Turn::PickPage { gate, segment, pages }, Move::PickPage { index, pages: bytes }) => {
+        (
+            Turn::PickPage {
+                gate,
+                segment,
+                pages,
+            },
+            Move::PickPage {
+                index,
+                pages: bytes,
+            },
+        ) => {
             must(hash(bytes) == pages)?;
-            let node = *nodes(bytes, SEGMENT_PAGES)?.get(*index).ok_or(Refusal::Shape)?;
-            Ok(Turn::ShowPage { gate, segment, pages, page: *index, node })
+            let node = *nodes(bytes, SEGMENT_PAGES)?
+                .get(*index)
+                .ok_or(Refusal::Shape)?;
+            Ok(Turn::ShowPage {
+                gate,
+                segment,
+                pages,
+                page: *index,
+                node,
+            })
         }
-        (Turn::ShowPage { gate, segment, pages, page, node }, Move::Show(bytes)) => {
+        (
+            Turn::ShowPage {
+                gate,
+                segment,
+                pages,
+                page,
+                node,
+            },
+            Move::Show(bytes),
+        ) => {
             let leaf = 4 * Page::of(page % PAGES).leaf_words();
             must(bytes.len() == 4 * N && page_root(bytes, leaf) == node)?;
-            Ok(Turn::ProveWord { gate, segment, pages, page })
+            Ok(Turn::ProveWord {
+                gate,
+                segment,
+                pages,
+                page,
+            })
         }
         (Turn::ShowRotations { gate, node }, Move::Show(bytes)) => {
             must(bytes.len() == ROTATION_BYTES && page_root(bytes, ROTATION_LEAF) == node)?;
@@ -166,11 +277,27 @@ pub fn play(roots: &Roots, turn: &Turn, step: &Move) -> Checked<Turn> {
                 return Err(Refusal::Shape);
             }
             let value = rotation_of(node, *index, leaf)?;
-            Ok(Turn::ShowSums { gate, rotation: *index, value })
+            Ok(Turn::ShowSums {
+                gate,
+                rotation: *index,
+                value,
+            })
         }
-        (Turn::ShowSums { gate, rotation, value }, Move::Show(bytes)) => {
+        (
+            Turn::ShowSums {
+                gate,
+                rotation,
+                value,
+            },
+            Move::Show(bytes),
+        ) => {
             must(bytes.len() == 4 * CHUNKS)?;
-            Ok(Turn::ProveSum { gate, rotation, value, sums: hash(bytes) })
+            Ok(Turn::ProveSum {
+                gate,
+                rotation,
+                value,
+                sums: hash(bytes),
+            })
         }
         _ => Err(Refusal::Shape),
     }
@@ -180,7 +307,13 @@ pub fn play(roots: &Roots, turn: &Turn, step: &Move) -> Checked<Turn> {
 fn rotation_of(node: Hash, index: usize, leaf: &Opening) -> Checked<u32> {
     let per_leaf = ROTATION_LEAF / 2;
     must(leaf.data.len() == ROTATION_LEAF)?;
-    opens(merkle::leaf(&leaf.data), index / per_leaf, &leaf.path, 4, node)?;
+    opens(
+        merkle::leaf(&leaf.data),
+        index / per_leaf,
+        &leaf.path,
+        4,
+        node,
+    )?;
     let at = index % per_leaf * 2;
     Ok(u16::from_le_bytes([leaf.data[at], leaf.data[at + 1]]) as u32)
 }
@@ -188,17 +321,56 @@ fn rotation_of(node: Hash, index: usize, leaf: &Opening) -> Checked<u32> {
 /// Succeeds if `refutation` shows that the worker's claim is false.
 pub fn settle(roots: &Roots, turn: &Turn, refutation: &Refutation) -> Checked<()> {
     match (turn.clone(), refutation) {
-        (Turn::ProveWord { gate, segment, pages, page }, Refutation::Word { at, leaf, pages: bytes, proof }) => {
+        (
+            Turn::ProveWord {
+                gate,
+                segment,
+                pages,
+                page,
+            },
+            Refutation::Word {
+                at,
+                leaf,
+                pages: bytes,
+                proof,
+            },
+        ) => {
             must(hash(bytes) == pages)?;
             let pages = nodes(bytes, SEGMENT_PAGES)?;
-            let spot = Spot { gate, segment, pages: &pages, page };
+            let spot = Spot {
+                gate,
+                segment,
+                pages: &pages,
+                page,
+            };
             refute(roots, &spot, *at, leaf, proof)
         }
-        (Turn::ProveSum { gate, rotation, value, sums }, Refutation::Sum { chunk, sums: bytes, proof }) => {
+        (
+            Turn::ProveSum {
+                gate,
+                rotation,
+                value,
+                sums,
+            },
+            Refutation::Sum {
+                chunk,
+                sums: bytes,
+                proof,
+            },
+        ) => {
             must(hash(bytes) == sums)?;
             refute_sum(roots, gate, rotation, value, bytes, *chunk, proof)
         }
-        (Turn::PickGate, Refutation::GateShape { index, child, path, spec, spec_path }) => {
+        (
+            Turn::PickGate,
+            Refutation::GateShape {
+                index,
+                child,
+                path,
+                spec,
+                spec_path,
+            },
+        ) => {
             opens(*child, *index, path, GATE_DEPTH, roots.trace)?;
             opens(*spec, *index, spec_path, GATE_DEPTH, roots.circuit)?;
             must((*child == EMPTY) != (*spec == EMPTY))

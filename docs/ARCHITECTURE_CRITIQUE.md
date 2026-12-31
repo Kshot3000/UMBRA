@@ -145,6 +145,7 @@ The bridge can use these levels of evidence:
    implementation with measured reproducibility across the eligible
    workers. Alternate ciphertext encodings of the same plaintext result
    require a verification relation that checks equivalence.
+   `docs/COURT.md` is a prototype of the challenge, settled on Cardano.
 3. **ZK proofs at the edges (already Midnight's job).** Input validity
    ("this ciphertext encrypts a bid in range") and selective disclosure
    need explicit circuits. An input-validity proof must bind the amount

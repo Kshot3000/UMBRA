@@ -75,10 +75,21 @@ fn catch_together(lies: &[Lie]) -> (Roots, Dispute, Trace) {
     let w = world();
     let job = w.job();
     let trace = job.run(1, lies, &|_| {});
-    assert_ne!(trace.root, w.honest.root, "the lie changed nothing: {lies:?}");
+    assert_ne!(
+        trace.root, w.honest.root,
+        "the lie changed nothing: {lies:?}"
+    );
     let roots = Roots::new(&job, &w.keys, trace.root);
-    let worker = Worker { job: &job, trace, lies: lies.to_vec() };
-    let watcher = Watcher { job: &job, keys: &w.keys, trace: &w.honest };
+    let worker = Worker {
+        job: &job,
+        trace,
+        lies: lies.to_vec(),
+    };
+    let watcher = Watcher {
+        job: &job,
+        keys: &w.keys,
+        trace: &w.honest,
+    };
     let d = dispute(&roots, &worker, &watcher);
     assert!(d.end.is_some(), "not caught: {lies:?}");
     assert_eq!(d.moves.len(), 7, "{lies:?}");
@@ -115,7 +126,11 @@ fn a_rigged_auction_is_caught() {
         .outputs
         .iter()
         .zip(wanted)
-        .map(|(&gate, bit)| Lie { gate, place: Place::Result, by: if bit { MU } else { Q - MU } })
+        .map(|(&gate, bit)| Lie {
+            gate,
+            place: Place::Result,
+            by: if bit { MU } else { Q - MU },
+        })
         .collect();
     let (_, d, trace) = catch_together(&lies);
     assert_eq!(answer(&trace), (3, 1));
@@ -128,18 +143,31 @@ fn a_rigged_auction_is_caught() {
 fn another_spelling_of_a_number_is_wrong() {
     let w = world();
     let job = w.job();
-    let watcher = Watcher { job: &job, keys: &w.keys, trace: &w.honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &w.keys,
+        trace: &w.honest,
+    };
     let (gate, segment, page, at) = (3, 2, ROWS + 1, 9);
     let mut pages = watcher.pages(gate, segment);
     pages[page][at] += Q;
-    let list: Vec<Hash> = pages.iter().enumerate().map(|(p, w)| page_root(p, w)).collect();
+    let list: Vec<Hash> = pages
+        .iter()
+        .enumerate()
+        .map(|(p, w)| page_root(p, w))
+        .collect();
     let leaf = Opening {
         data: words(&pages[page][at / COLS * COLS..][..COLS]),
         path: merkle::path(page_leaves(&words(&pages[page]), 4 * COLS), at / COLS),
     };
     let roots = Roots::new(&job, &w.keys, w.honest.root);
     let proof = watcher.word_proof(&Shown::default(), gate, segment, page, at, &pages);
-    let spot = Spot { gate, segment, pages: &list, page };
+    let spot = Spot {
+        gate,
+        segment,
+        pages: &list,
+        page,
+    };
     assert_eq!(refute(&roots, &spot, at, &leaf, &proof), Ok(()));
 }
 
@@ -149,10 +177,24 @@ fn a_wrong_word_is_caught_wherever_it_is() {
     let mut lies = Vec::new();
     // The first step of all, the first and a later one of a segment, the last.
     for step in [0, 3, 8, SMALL_N - 1] {
-        for page in [0, 5, 7, ROWS, ROWS + 3, ROWS + 4, ROWS + 6, ROWS + 8, ROWS + 11] {
+        for page in [
+            0,
+            5,
+            7,
+            ROWS,
+            ROWS + 3,
+            ROWS + 4,
+            ROWS + 6,
+            ROWS + 8,
+            ROWS + 11,
+        ] {
             let word = (step * 131 + page * 47 + 5) % N;
             let place = Place::Word { step, page, word };
-            lies.push(Lie { gate: last / 2, place, by: 1 + page as u32 });
+            lies.push(Lie {
+                gate: last / 2,
+                place,
+                by: 1 + page as u32,
+            });
         }
     }
     catch_all(&lies);
@@ -163,8 +205,16 @@ fn the_corners_of_a_page_are_caught() {
     let mut lies = Vec::new();
     for word in [0, N - 1] {
         for page in [0, ROWS, ROWS + 4, ROWS + 8] {
-            let place = Place::Word { step: 10, page, word };
-            lies.push(Lie { gate: 0, place, by: Q - 1 });
+            let place = Place::Word {
+                step: 10,
+                page,
+                word,
+            };
+            lies.push(Lie {
+                gate: 0,
+                place,
+                by: Q - 1,
+            });
         }
     }
     catch_all(&lies);
@@ -175,10 +225,18 @@ fn a_wrong_rotation_or_sum_is_caught() {
     let mut lies = Vec::new();
     for gate in [0, w_gates() - 1] {
         for rotation in [0, 100, SMALL_N] {
-            lies.push(Lie { gate, place: Place::Rotation { rotation }, by: 1 });
+            lies.push(Lie {
+                gate,
+                place: Place::Rotation { rotation },
+                by: 1,
+            });
             for chunk in [0, 17, CHUNKS - 1] {
                 let place = Place::Sum { rotation, chunk };
-                lies.push(Lie { gate, place, by: Q / 3 });
+                lies.push(Lie {
+                    gate,
+                    place,
+                    by: Q / 3,
+                });
             }
         }
     }
@@ -195,7 +253,11 @@ fn w_gates() -> usize {
 fn a_trace_of_the_wrong_shape_is_caught() {
     let w = world();
     let job = w.job();
-    let watcher = Watcher { job: &job, keys: &w.keys, trace: &w.honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &w.keys,
+        trace: &w.honest,
+    };
     let cheat = |change: &dyn Fn(&mut Vec<Hash>, &mut Vec<Vec<Hash>>)| {
         let mut segments: Vec<Vec<Hash>> = w.honest.gates.iter().map(|g| g.nodes.clone()).collect();
         let mut extra = vec![];
@@ -232,15 +294,25 @@ fn a_trace_of_the_wrong_shape_is_caught() {
     let (mut g, s) = cheat(&|_, _| {});
     g[2] = merkle::EMPTY;
     assert!(matches!(play_out(g, s, None), Refutation::GateShape { .. }));
-    for (at, node) in [(SEGMENTS + 1, [9; 32]), (0, merkle::EMPTY), (SEGMENTS, merkle::EMPTY)] {
+    for (at, node) in [
+        (SEGMENTS + 1, [9; 32]),
+        (0, merkle::EMPTY),
+        (SEGMENTS, merkle::EMPTY),
+    ] {
         let (g, s) = cheat(&|_, seg| seg[3][at] = node);
-        assert!(matches!(play_out(g, s, None), Refutation::SegmentShape { .. }));
+        assert!(matches!(
+            play_out(g, s, None),
+            Refutation::SegmentShape { .. }
+        ));
     }
     let mut bytes = rotation_bytes(&w.honest.gates[4].rotations);
     bytes[2 * SMALL_N + 2] = 1;
     let root = merkle::root(page_leaves(&bytes, ROTATION_LEAF));
     let (g, s) = cheat(&|_, seg| seg[4][0] = root);
-    assert!(matches!(play_out(g, s, Some(bytes)), Refutation::UnusedRotation { .. }));
+    assert!(matches!(
+        play_out(g, s, Some(bytes)),
+        Refutation::UnusedRotation { .. }
+    ));
 }
 
 /// Nobody can show the children of an empty place, so a challenger must not be
@@ -259,7 +331,10 @@ fn an_empty_place_cannot_be_picked() {
     let refused = play(&roots, &Turn::PickGate, &pick(gates.clone(), MAX_GATES - 1));
     assert_eq!(refused, Err(Refusal::Opening));
     assert!(play(&roots, &Turn::PickGate, &pick(gates, 1)).is_ok());
-    let turn = Turn::PickSegment { gate: 1, node: w.honest.gates[1].root };
+    let turn = Turn::PickSegment {
+        gate: 1,
+        node: w.honest.gates[1].root,
+    };
     let nodes = w.honest.gates[1].nodes.clone();
     let refused = play(&roots, &turn, &pick(nodes.clone(), SEGMENTS + 1));
     assert_eq!(refused, Err(Refusal::Opening));
@@ -272,7 +347,11 @@ fn an_honest_worker_cannot_be_beaten() {
     let w = world();
     let job = w.job();
     let roots = Roots::new(&job, &w.keys, w.honest.root);
-    let watcher = Watcher { job: &job, keys: &w.keys, trace: &w.honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &w.keys,
+        trace: &w.honest,
+    };
     let worker = Worker {
         job: &job,
         trace: job.run(4, &[], &|_| {}),
@@ -283,16 +362,45 @@ fn an_honest_worker_cannot_be_beaten() {
 
     // A dispute somebody lost, replayed against the truth: every word of the
     // page comes out as the worker wrote it.
-    for (step, page) in [(0, 2), (8, 1), (11, 9), (11, 13), (0, 17), (9, 18), (16, 16)] {
+    for (step, page) in [
+        (0, 2),
+        (8, 1),
+        (11, 9),
+        (11, 13),
+        (0, 17),
+        (9, 18),
+        (16, 16),
+    ] {
         let gate = 5;
-        let lie = Lie { gate, place: Place::Word { step, page, word: 77 }, by: 1 };
+        let lie = Lie {
+            gate,
+            place: Place::Word {
+                step,
+                page,
+                word: 77,
+            },
+            by: 1,
+        };
         let (cheat_roots, d) = catch(lie);
-        let Some((Turn::ProveWord { segment, page, .. }, Refutation::Word { at, leaf, pages, proof })) = d.end
+        let Some((
+            Turn::ProveWord { segment, page, .. },
+            Refutation::Word {
+                at,
+                leaf,
+                pages,
+                proof,
+            },
+        )) = d.end
         else {
             panic!("a wrong word ends in a word");
         };
         let list: Vec<Hash> = pages.chunks(32).map(|c| c.try_into().unwrap()).collect();
-        let spot = Spot { gate, segment, pages: &list, page };
+        let spot = Spot {
+            gate,
+            segment,
+            pages: &list,
+            page,
+        };
         // Every word but the one that was changed is right.
         let per_leaf = leaf.data.len() / 4;
         let mut wrong = 0;
@@ -306,7 +414,10 @@ fn an_honest_worker_cannot_be_beaten() {
         assert_eq!(wrong, 1);
         // Nor does a proof with anything in it changed.
         for broken in broken_proofs(&proof) {
-            assert_eq!(refute(&cheat_roots, &spot, at, &leaf, &broken), Err(Refusal::Opening));
+            assert_eq!(
+                refute(&cheat_roots, &spot, at, &leaf, &broken),
+                Err(Refusal::Opening)
+            );
         }
     }
 }
@@ -317,7 +428,11 @@ fn no_true_number_can_be_refuted() {
     let w = world();
     let job = w.job();
     let roots = Roots::new(&job, &w.keys, w.honest.root);
-    let watcher = Watcher { job: &job, keys: &w.keys, trace: &w.honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &w.keys,
+        trace: &w.honest,
+    };
     let gate = 6;
     let shown = Shown {
         gates: w.honest.gate_roots(),
@@ -326,9 +441,18 @@ fn no_true_number_can_be_refuted() {
     };
     for segment in [1, 2, SEGMENTS] {
         let pages = watcher.pages(gate, segment);
-        let list: Vec<Hash> = pages.iter().enumerate().map(|(p, w)| page_root(p, w)).collect();
+        let list: Vec<Hash> = pages
+            .iter()
+            .enumerate()
+            .map(|(p, w)| page_root(p, w))
+            .collect();
         for page in (0..SEGMENT_PAGES).filter(|p| p % PAGES % 3 == 0 && p / PAGES % 7 == 0) {
-            let spot = Spot { gate, segment, pages: &list, page };
+            let spot = Spot {
+                gate,
+                segment,
+                pages: &list,
+                page,
+            };
             for at in [0, 1, 200, N - 1] {
                 let per_leaf = Page::of(page % PAGES).leaf_words();
                 let leaves = page_leaves(&words(&pages[page]), 4 * per_leaf);
@@ -386,7 +510,10 @@ fn broken_proofs(proof: &Proof) -> Vec<Proof> {
     match proof {
         Proof::Half { rotation, before } => flip(rotation)
             .into_iter()
-            .map(|rotation| Proof::Half { rotation, before: before.clone() })
+            .map(|rotation| Proof::Half {
+                rotation,
+                before: before.clone(),
+            })
             .chain(broken_before(before).into_iter().map(|before| Proof::Half {
                 rotation: rotation.clone(),
                 before,
@@ -394,12 +521,18 @@ fn broken_proofs(proof: &Proof) -> Vec<Proof> {
             .collect(),
         Proof::Product { halves, key } => flip(key)
             .into_iter()
-            .map(|key| Proof::Product { halves: halves.clone(), key })
+            .map(|key| Proof::Product {
+                halves: halves.clone(),
+                key,
+            })
             .chain((0..halves.len()).flat_map(|i| {
                 flip(&halves[i]).into_iter().map(move |o| {
                     let mut halves = halves.clone();
                     halves[i] = o;
-                    Proof::Product { halves, key: key.clone() }
+                    Proof::Product {
+                        halves,
+                        key: key.clone(),
+                    }
                 })
             }))
             .collect(),
@@ -409,11 +542,18 @@ fn broken_proofs(proof: &Proof) -> Vec<Proof> {
             .collect(),
         Proof::Accumulator { back, before } => flip(back)
             .into_iter()
-            .map(|back| Proof::Accumulator { back, before: before.clone() })
-            .chain(broken_before(before).into_iter().map(|before| Proof::Accumulator {
-                back: back.clone(),
-                before,
-            }))
+            .map(|back| Proof::Accumulator {
+                back,
+                before: before.clone(),
+            })
+            .chain(
+                broken_before(before)
+                    .into_iter()
+                    .map(|before| Proof::Accumulator {
+                        back: back.clone(),
+                        before,
+                    }),
+            )
             .collect(),
     }
 }

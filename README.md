@@ -14,6 +14,15 @@ multi-party encrypted data (sealed-bid auctions, private order books,
 confidential inference) without ever decrypting it, replacing
 trusted-hardware assumptions (TEEs) with lattice-based mathematics.
 
+## Try to cheat it
+
+An operator who cannot read your bids can still lie about who won.
+**[umbra.kshot.tech/court](https://umbra.kshot.tech/court/)** lets you be that
+operator: it runs an auction on encrypted bids in your browser, you change the
+result or a single one of 460,949,944 numbers, and the dispute finds it. The
+other side of that dispute is a Cardano contract.
+[How it works, what it costs and what it does not prove](docs/COURT.md).
+
 ## Status — finished prototype (Phases 1–4)
 
 Every figure below is measured, and each row names the evidence doc
@@ -32,6 +41,7 @@ never presented as measurements.
 | Lattice-estimator runs, classical **and** quantum cost models | ✅ Recorded for v1/v2/two-limb sets ([U5](docs/evidence/u5.md)). Both single-limb sets stay **teaching sets**; the two-limb configuration clears a 128-bit target under both models **only at N=4096** |
 | Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end; the hash-only Compact job-board contract compiles with `compact 0.5.3` — **compiled, not deployed** ([U6](docs/evidence/u6.md)) |
 | Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Ran on an RTX 3090 in WSL2; PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)) |
+| Proving a worker wrong on Cardano ([UMBRA Court](docs/COURT.md)) | ✅ An encrypted auction with winner selection, every number of which can be disputed. A dispute ends with a contract checking one number: at most 9,343 bytes and 26% of a transaction's memory, in an emulator. **Not deployed, not reviewed** ([evidence](docs/evidence/court.md)) |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) — not implemented |
 | Production samplers (CSPRNG + CDT/Knuth–Yao) | ❌ Not implemented — the Phase 1 deterministic PRNG and sampler remain; see Limits |
 | Security | ⚠️ **No production security claim.** Teaching parameter sets, a deterministic non-cryptographic PRNG, and a non-constant-time sampler. Do not protect real data with this. |
@@ -90,15 +100,19 @@ crates/
                    RNS limbs, versioned parameter sets, samplers, traits
   umbra-cuda/      CUDA backend: fused NTT, batched + resident external
                    product, GPU blind rotation / PBS path
+  umbra-court/     Encrypted computation with one-step fraud proofs
+  umbra-court-web/ The same for the page at docs/court
   umbra-eval/      Backend evaluation harness
   umbra-node/      Worker demo binaries (local demos, not yet a daemon)
   umbra-midnight/  Commit / Compute / Settle bridge (hash-only,
                    placeholder commitment — not a ZK proof)
 contracts/
+  cardano/             The contract that settles a dispute (Aiken)
   umbra-tally.compact  Hash-only Compact job board (compiles; not deployed)
 docs/
   ARCHITECTURE_CRITIQUE.md   Bottlenecks, RNS, threshold security,
                              verifiable execution, Midnight gaps
+  COURT.md                   Proving a worker wrong on Cardano
   ROADMAP.md                 The 4 phases
   HERMES_BRIEF.md            Historical Phase 2 hardware-seat brief
   LATTICE_THREAT_MODEL.md    Binding security commitments + review log

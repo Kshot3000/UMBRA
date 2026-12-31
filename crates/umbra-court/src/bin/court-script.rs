@@ -35,19 +35,36 @@ fn main() {
     };
     let honest = job.run(4, &[], &|_| {});
     let roots = Roots::new(&job, &keys, honest.root);
-    let watcher = Watcher { job: &job, keys: &keys, trace: &honest };
+    let watcher = Watcher {
+        job: &job,
+        keys: &keys,
+        trace: &honest,
+    };
 
     // A gate that reads as many ciphertexts as any, so that proofs are longest.
     let gates = &auction.circuit.gates;
-    let gate = (0..gates.len()).max_by_key(|&g| gates[g].refs.len()).expect("there are gates");
-    let word = |step: usize, page: usize| Place::Word { step, page, word: 200 };
+    let gate = (0..gates.len())
+        .max_by_key(|&g| gates[g].refs.len())
+        .expect("there are gates");
+    let word = |step: usize, page: usize| Place::Word {
+        step,
+        page,
+        word: 200,
+    };
     let lies = [
         ("a transformed digit", word(405, 3), 1),
         ("a digit at the start of a segment", word(400, 2), 1),
         ("a product with the key", word(405, ROWS + 1), 1),
         ("a half-inverted product", word(405, ROWS + POLYS + 2), 1),
         ("an accumulator word", word(405, ROWS + 2 * POLYS), 1),
-        ("a running sum", Place::Sum { rotation: SMALL_N, chunk: CHUNKS - 1 }, Q / 3),
+        (
+            "a running sum",
+            Place::Sum {
+                rotation: SMALL_N,
+                chunk: CHUNKS - 1,
+            },
+            Q / 3,
+        ),
         ("a rotation", Place::Rotation { rotation: 5 }, 1),
     ];
     let disputes: Vec<String> = lies
@@ -55,8 +72,15 @@ fn main() {
         .map(|(what, place, by)| {
             let lie = Lie { gate, place, by };
             let trace = job.run(4, &[lie], &|_| {});
-            let roots = Roots { trace: trace.root, ..roots };
-            let worker = Worker { job: &job, trace, lies: vec![lie] };
+            let roots = Roots {
+                trace: trace.root,
+                ..roots
+            };
+            let worker = Worker {
+                job: &job,
+                trace,
+                lies: vec![lie],
+            };
             let d = dispute(&roots, &worker, &watcher);
             let (last, end) = d.end.expect("the lie is caught");
             let after = d.moves.iter().skip(1).map(|(t, _)| t).chain([&last]);

@@ -75,4 +75,50 @@ jobs:
           node --version
           node --check docs/lab-data.js
           node --check docs/umbra.js
+          node --check docs/court/court.js
+          node --check docs/court/worker.js
           node scripts/test_website.cjs docs
+          node scripts/test_court_page.mjs
+
+  court:
+    name: UMBRA Court contract and page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+
+      - name: Contract vectors come from the Rust reference
+        run: cargo run --locked --release -p umbra-court --bin court-vectors -- check
+
+      - name: Contract tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/aiken" --no-save @aiken-lang/aiken@1.1.24
+          echo "$RUNNER_TEMP/aiken/node_modules/.bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/aiken/node_modules/.bin:$PATH"
+          cd contracts/cardano
+          ls lib/umbra_court/*.ak validators/*.ak | grep -v /vectors.ak | xargs aiken fmt --check
+          aiken check -D
+
+      - name: Whole disputes in a Cardano emulator, at the recorded cost
+        run: |
+          cargo run --locked --release -p umbra-court --bin court-script > "$RUNNER_TEMP/script.json"
+          cd contracts/cardano
+          aiken build -t silent
+          cd emulator
+          npm ci --no-audit --no-fund
+          node run.mjs "$RUNNER_TEMP/script.json" "$RUNNER_TEMP/results.json"
+          node check.mjs results.json "$RUNNER_TEMP/results.json"
+          cmp results.json ../../../docs/court/costs.json
+
+      - name: The page's WebAssembly is what the source builds
+        run: |
+          scripts/build_court_page.sh "$RUNNER_TEMP/umbra_court.wasm"
+          node scripts/test_court_page.mjs "$RUNNER_TEMP/umbra_court.wasm"
+          cmp docs/court/umbra_court.wasm "$RUNNER_TEMP/umbra_court.wasm"

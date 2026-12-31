@@ -245,7 +245,9 @@ impl SecretKey {
     /// of `X`. A gate gives a wrong bit if this reaches `N / 4`.
     pub fn drift(&self, rotations: &[u32]) -> i64 {
         let turns = self.small.iter().zip(rotations);
-        let phase = turns.fold(rotations[SMALL_N] as i64, |sum, (&s, &a)| sum - (s * a) as i64);
+        let phase = turns.fold(rotations[SMALL_N] as i64, |sum, (&s, &a)| {
+            sum - (s * a) as i64
+        });
         // A gate's sum is odd, so the exact values are N/4, 3N/4 and so on.
         let half = N as i64 / 4;
         (phase.rem_euclid(2 * half)) - half
