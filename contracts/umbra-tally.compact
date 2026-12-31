@@ -2,8 +2,8 @@ pragma language_version 0.28;
 
 import CompactStandardLibrary;
 
-// UMBRA Phase 4 bridge prototype (U6) — hash-only job board for the
-// addition-only Silent Gavel tally.
+// UMBRA Phase 4 bridge — hash-only job board for the addition-only
+// Silent Gavel tally (contract v2: roles + job lifecycle).
 //
 // Compact has no FHE ciphertext types, so NOTHING in this contract ever
 // sees a ciphertext or a plaintext: clients post only opaque 32-byte
@@ -15,57 +15,140 @@ import CompactStandardLibrary;
 // re-execution) is future work, exactly as docs/ROADMAP.md Phase 4
 // states.
 //
-// Digest honesty: the digests here are caller-supplied hashes of the
-// off-chain ciphertext bytes. The Rust bridge prototype
-// (crates/umbra-midnight) currently computes a 64-bit placeholder hash
-// for wiring and tests; a production deployment must use one real hash
-// (e.g. SHA-256 over the same serialised bytes) on both sides. This
-// contract stores whichever digest the caller posts — it does not and
-// cannot check the hash itself.
+// What v2 adds over the v1 board deployed to Preview on 2026-12-03
+// (docs/evidence/u6-preview.md):
+//
+// * Roles. A job is opened by a REQUESTER, who names the one WORKER
+//   allowed to settle it. In v1 any caller could settle any job with
+//   any output digest, so whoever settled first decided the result.
+//   Both roles are keys derived in-circuit from a private witness
+//   secret (`localSecretKey`) with a domain-separated `persistentHash`
+//   — the pattern Midnight's security guidance recommends. The
+//   secret never leaves the caller's machine; the zero-knowledge
+//   proof shows the caller knows it. `ownPublicKey()` is deliberately
+//   NOT used for authorisation: it is caller-supplied and spoofable.
+// * Lifecycle. OPEN -> CLOSED -> SETTLED, or -> CANCELLED by the
+//   requester. A job closes itself when it reaches the input cap set at
+//   open time, or when the requester closes it early. Commits are
+//   refused once a job is closed, so the worker settles over a fixed
+//   input set that nobody can append to after the fact.
+// * An input-set digest. Every commit folds its digest into a running
+//   hash per job, so one public 32-byte value fixes exactly which
+//   inputs, in which order, a settlement refers to.
+//
+// Digest honesty: the digests here are caller-supplied SHA-256 hashes
+// of the off-chain ciphertext bytes (`ciphertext_commitment` in
+// crates/umbra-midnight). The contract stores whichever digest the
+// caller posts — it does not and cannot check the hash itself.
 
+export enum JobState { OPEN, CLOSED, SETTLED, CANCELLED }
+
+// The caller's private key material. Implemented off-chain by the DApp
+// (see contracts/live-preview/run.mjs and contracts/test/); never
+// disclosed — only keys derived from it are.
+witness localSecretKey(): Bytes<32>;
+
+export ledger jobStates: Map<Bytes<32>, JobState>;
+export ledger jobRequesters: Map<Bytes<32>, Bytes<32>>;
+export ledger jobWorkers: Map<Bytes<32>, Bytes<32>>;
+export ledger maxInputs: Map<Bytes<32>, Uint<8>>;
 export ledger inputCounts: Map<Bytes<32>, Uint<8>>;
 export ledger jobParams: Map<Bytes<32>, Uint<64>>;
 export ledger jobRingDegrees: Map<Bytes<32>, Uint<32>>;
+export ledger inputSetDigests: Map<Bytes<32>, Bytes<32>>;
 export ledger commitments: Set<Bytes<32>>;
 export ledger outputs: Map<Bytes<32>, Bytes<32>>;
 export ledger attestationDigests: Map<Bytes<32>, Bytes<32>>;
 export ledger settled: Set<Bytes<32>>;
 
-// Commit one input ciphertext digest under a job. A job's parameter
-// set and ring degree are fixed by its first commit; later commits
-// under the same job must name the same set — mixing parameter sets
-// in one job is refused here just as the worker refuses it off-chain.
+// Role keys. Separate domain tags mean a requester key can never be
+// replayed as a worker key (or vice versa) even under one secret.
+export circuit requesterKey(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:requester:v2"), sk]);
+}
+
+export circuit workerKey(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:worker:v2"), sk]);
+}
+
+// Open a job. The caller becomes its requester. The parameter set, ring
+// degree, input cap and the worker allowed to settle are fixed here and
+// cannot change afterwards.
+export circuit openJob(job: Bytes<32>, ringDegree: Uint<32>, paramsId: Uint<64>,
+                       inputCap: Uint<8>, worker: Bytes<32>): [] {
+  const j = disclose(job);
+  const cap = disclose(inputCap);
+  assert(!jobStates.member(j), "Job already exists");
+  assert(cap > 0, "Input cap must be at least 1");
+  jobStates.insert(j, JobState.OPEN);
+  jobRequesters.insert(j, disclose(requesterKey(localSecretKey())));
+  jobWorkers.insert(j, disclose(worker));
+  maxInputs.insert(j, cap);
+  inputCounts.insert(j, 0 as Uint<8>);
+  jobParams.insert(j, disclose(paramsId));
+  jobRingDegrees.insert(j, disclose(ringDegree));
+  inputSetDigests.insert(j, persistentHash<Vector<2, Bytes<32>>>([pad(32, "umbra:tally:inputs:v2"), j]));
+}
+
+// Commit one input ciphertext digest to an open job. The caller must
+// name the job's parameter set and ring degree, so a ciphertext made
+// under another set is refused here just as the worker refuses it
+// off-chain. The job closes itself when it reaches its input cap.
 export circuit commit(job: Bytes<32>, commitment: Bytes<32>,
-                       ringDegree: Uint<32>, paramsId: Uint<64>): [] {
+                      ringDegree: Uint<32>, paramsId: Uint<64>): [] {
   // Everything this contract stores is public on-chain data by design,
   // so every argument is disclosed up front.
   const j = disclose(job);
   const c = disclose(commitment);
-  const ring = disclose(ringDegree);
-  const set = disclose(paramsId);
-  assert(!settled.member(j), "Job is already settled");
+  assert(jobStates.member(j), "Job does not exist");
+  assert(jobStates.lookup(j) == JobState.OPEN, "Job is not open for commits");
   assert(!commitments.member(c), "Commitment already posted");
-  if (inputCounts.member(j)) {
-    assert(jobParams.lookup(j) == set, "Job parameter set is fixed by its first commit");
-    assert(jobRingDegrees.lookup(j) == ring, "Job ring degree is fixed by its first commit");
-    inputCounts.insert(j, (inputCounts.lookup(j) + 1) as Uint<8>);
-  } else {
-    jobParams.insert(j, set);
-    jobRingDegrees.insert(j, ring);
-    inputCounts.insert(j, 1 as Uint<8>);
-  }
+  assert(jobParams.lookup(j) == disclose(paramsId), "Parameter set does not match the job");
+  assert(jobRingDegrees.lookup(j) == disclose(ringDegree), "Ring degree does not match the job");
+  const count = (inputCounts.lookup(j) + 1) as Uint<8>;
+  inputCounts.insert(j, count);
+  inputSetDigests.insert(j, persistentHash<Vector<2, Bytes<32>>>([inputSetDigests.lookup(j), c]));
   commitments.insert(c);
+  if (count == maxInputs.lookup(j)) {
+    jobStates.insert(j, JobState.CLOSED);
+  }
 }
 
-// Settle a job: post the output ciphertext digest and the digest of
-// the worker's attestation. Requires at least one committed input and
-// settles exactly once.
+// Close an open job before its cap is reached. Requester only, and only
+// once there is at least one input to compute over.
+export circuit closeJob(job: Bytes<32>): [] {
+  const j = disclose(job);
+  assert(jobStates.member(j), "Job does not exist");
+  assert(jobStates.lookup(j) == JobState.OPEN, "Job is not open");
+  assert(jobRequesters.lookup(j) == disclose(requesterKey(localSecretKey())),
+         "Only the job requester can close it");
+  assert(inputCounts.lookup(j) > 0, "Job has no committed inputs");
+  jobStates.insert(j, JobState.CLOSED);
+}
+
+// Settle a closed job: post the output ciphertext digest and the digest
+// of the worker's attestation. Only the worker named at open time can
+// settle, and a job settles exactly once.
 export circuit settle(job: Bytes<32>, outputCommitment: Bytes<32>,
                       attestationDigest: Bytes<32>): [] {
   const j = disclose(job);
-  assert(inputCounts.member(j), "Job has no committed inputs");
-  assert(!settled.member(j), "Job is already settled");
+  assert(jobStates.member(j), "Job does not exist");
+  assert(jobStates.lookup(j) == JobState.CLOSED, "Job is not closed for settlement");
+  assert(jobWorkers.lookup(j) == disclose(workerKey(localSecretKey())),
+         "Only the assigned worker can settle this job");
   outputs.insert(j, disclose(outputCommitment));
   attestationDigests.insert(j, disclose(attestationDigest));
+  jobStates.insert(j, JobState.SETTLED);
   settled.insert(j);
+}
+
+// Cancel a job that has not settled. Requester only.
+export circuit cancelJob(job: Bytes<32>): [] {
+  const j = disclose(job);
+  assert(jobStates.member(j), "Job does not exist");
+  const state = jobStates.lookup(j);
+  assert(state == JobState.OPEN || state == JobState.CLOSED, "Job can no longer be cancelled");
+  assert(jobRequesters.lookup(j) == disclose(requesterKey(localSecretKey())),
+         "Only the job requester can cancel it");
+  jobStates.insert(j, JobState.CANCELLED);
 }

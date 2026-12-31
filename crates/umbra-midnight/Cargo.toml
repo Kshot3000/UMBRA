@@ -3,7 +3,8 @@ name = "umbra-midnight"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "UMBRA / Midnight bridge types. Phase 1: Rust-side job/commit/settle structs and a placeholder ciphertext commitment. No Compact contract yet."
+description = "UMBRA / Midnight bridge: job/commit/settle types, SHA-256 ciphertext commitments matching the Compact job board, and the worker verify-compute-settle step."
 
 [dependencies]
 umbra-core = { path = "../umbra-core" }
+sha2 = "0.10"
