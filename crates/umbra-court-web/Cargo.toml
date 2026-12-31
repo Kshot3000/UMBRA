@@ -1,0 +1,13 @@
+[package]
+name = "umbra-court-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UMBRA Court in a browser: the auction page at docs/court"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+umbra-court = { path = "../umbra-court" }

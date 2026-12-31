@@ -5,3 +5,8 @@ contracts/live-preview/tally-manifest.json
 contracts/live-preview/live-run-results.json
 contracts/live-preview/umbra-tally-live-preview/
 contracts/live-preview/logs/
+
+# Aiken
+contracts/cardano/build/
+contracts/cardano/plutus.json
+contracts/cardano/emulator/node_modules/

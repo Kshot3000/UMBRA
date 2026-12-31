@@ -1,0 +1,12 @@
+malb/lattice-estimator 67e4e7d7f658b572128c22698a0fb6226e1e8358, red_cost_model=BDGL16; quantum: sieve exponent 0.2570 beta
+secret t = uniform ternary, b = uniform binary; q = 998244353; log2 of the three cheapest attacks
+quantum b n 768 sigma 8192.0 [(120.3, 'dual_hybrid'), (122.7, 'bdd'), (122.8, 'bdd_hybrid')]
+classical b n 768 sigma 8192.0 [(131.4, 'dual_hybrid'), (135.9, 'bdd'), (135.9, 'bdd_hybrid')]
+quantum b n 800 sigma 8192.0 [(125.1, 'dual_hybrid'), (128.0, 'bdd'), (128.0, 'bdd_hybrid')]
+quantum t n 1024 sigma 3.2 [(105.1, 'bdd'), (105.1, 'bdd_hybrid'), (105.7, 'dual_hybrid')]
+quantum b n 768 sigma 16384.0 [(126.7, 'dual_hybrid'), (129.6, 'bdd'), (129.6, 'bdd_hybrid')]
+quantum b n 800 sigma 16384.0 [(131.6, 'dual_hybrid'), (135.1, 'bdd'), (135.1, 'bdd_hybrid')]
+quantum t n 1536 sigma 3.2 [(160.0, 'dual_hybrid'), (161.5, 'bdd'), (161.5, 'bdd_hybrid')]
+classical t n 1536 sigma 3.2 [(176.7, 'dual_hybrid'), (179.6, 'bdd'), (179.6, 'bdd_hybrid')]
+classical t n 1536 sigma 3.2 [(176.7, 'dual_hybrid'), (179.6, 'bdd'), (179.6, 'bdd_hybrid')]
+classical b n 800 sigma 16384.0 [(144.1, 'dual_hybrid'), (150.0, 'bdd'), (150.0, 'bdd_hybrid')]

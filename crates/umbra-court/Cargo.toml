@@ -1,0 +1,13 @@
+[package]
+name = "umbra-court"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "UMBRA Court: gate bootstrapping whose every number can be disputed. Exact-arithmetic TFHE, a hashed trace, and one-step fraud proofs small enough for a Cardano transaction. Research prototype, not audited."
+
+[dependencies]
+umbra-core = { path = "../umbra-core" }
+sha2 = "0.10"
+
+[lib]
+name = "umbra_court"

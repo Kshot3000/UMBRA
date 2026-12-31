@@ -1,0 +1,16 @@
+{
+  "name": "umbra-court-emulator",
+  "private": true,
+  "type": "module",
+  "description": "Plays whole disputes over encrypted computations through Cardano transactions, in an emulator.",
+  "license": "MIT",
+  "scripts": {
+    "disputes": "node run.mjs"
+  },
+  "dependencies": {
+    "@lucid-evolution/lucid": "0.8.9"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

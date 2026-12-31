@@ -84,6 +84,21 @@ name = "umbra-core"
 version = "0.1.0"
 
 [[package]]
+name = "umbra-court"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "umbra-core",
+]
+
+[[package]]
+name = "umbra-court-web"
+version = "0.1.0"
+dependencies = [
+ "umbra-court",
+]
+
+[[package]]
 name = "umbra-cuda"
 version = "0.1.0"
 dependencies = [

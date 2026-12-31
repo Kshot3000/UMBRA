@@ -6,6 +6,8 @@ members = [
     "crates/umbra-node",
     "crates/umbra-midnight",
     "crates/umbra-eval",
+    "crates/umbra-court",
+    "crates/umbra-court-web",
 ]
 
 [workspace.package]
@@ -14,4 +16,9 @@ license = "MIT"
 version = "0.1.0"
 
 [profile.release]
+opt-level = 3
+
+# A bootstrap is some hundred million modular operations, so its tests are only
+# bearable when optimised. Overflow and debug assertions stay on.
+[profile.dev.package.umbra-court]
 opt-level = 3

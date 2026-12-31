@@ -1,0 +1,16 @@
+name = "kshot3000/umbra-court"
+version = "0.1.0"
+compiler = "v1.1.24"
+plutus = "v3"
+license = "MIT"
+description = "Research prototype: disputes over homomorphic computations, settled on Cardano. Not audited."
+
+[repository]
+user = "Kshot3000"
+project = "UMBRA"
+platform = "github"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v3.1.0"
+source = "github"

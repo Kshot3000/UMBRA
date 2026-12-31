@@ -1,0 +1,5 @@
+24 auctions, every answer right; a gate is wrong at a drift of 128
+gates that read 2: 1464 of them, drift 12.23 typical, 40 at most, margin 10.5 times the typical
+gates that read 3: 600 of them, drift 12.26 typical, 42 at most, margin 10.4 times the typical
+gates that read 4: 336 of them, drift 11.36 typical, 34 at most, margin 11.3 times the typical
+output noise at most 0.0440 of what would flip a bit
