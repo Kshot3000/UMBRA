@@ -107,6 +107,20 @@ jobs:
           scripts/build_veil_page.sh "$RUNNER_TEMP/umbra_veil.wasm"
           node scripts/test_veil_page.mjs "$RUNNER_TEMP/umbra_veil.wasm"
 
+      - name: Chrome proves with two helper processes over WebTransport
+        env:
+          VEIL_BROWSER: chrome
+          CC_wasm32_wasip1: clang
+          CFLAGS_wasm32_wasip1: --target=wasm32
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts playwright@1.63.0
+          export NODE_PATH="$RUNNER_TEMP/pw/node_modules"
+          cd veil
+          cargo build --release --locked --bin umbra-helper --example test_points
+          cargo build --release --locked --no-default-features --target wasm32-wasip1 --example browser_prover
+          node ../scripts/test_veil_browser.mjs target/release/umbra-helper target/release/examples/test_points \
+            target/wasm32-wasip1/release/examples/browser_prover.wasm 50 40 1
+
   court:
     name: UMBRA Court contract and page
     runs-on: ubuntu-24.04

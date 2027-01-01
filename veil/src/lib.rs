@@ -12,6 +12,8 @@
 //!
 //! The README says what this protects, what it does not, and what it costs.
 
+#[cfg(target_family = "wasm")]
+pub mod browser;
 #[cfg(feature = "cuda")]
 pub mod cuda;
 pub mod engine;
@@ -21,6 +23,9 @@ pub mod plan;
 pub mod prove;
 pub mod scheme;
 pub mod share;
+#[cfg(feature = "net")]
+pub mod web;
+pub mod wire;
 
 /// The scalar field of BLS12-381, where the secret numbers live.
 pub type Fq = midnight_curves::Fq;

@@ -26,7 +26,7 @@ fn start(s: &Setup) -> (SocketAddr, [u8; 32]) {
     let print = identity.fingerprint();
     let engine = Arc::new(Cpu::new(s.srs.clone()));
     let (id, max) = (srs_id(&s.srs), 1 << s.k);
-    std::thread::spawn(move || serve(listener, identity, id, max, engine));
+    std::thread::spawn(move || serve(listener, &identity, id, max, engine));
     (addr, print)
 }
 

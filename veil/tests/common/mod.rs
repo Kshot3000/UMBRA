@@ -12,6 +12,7 @@ use midnight_circuits::{
 use midnight_proofs::{
     circuit::{Layouter, Value},
     plonk::Error,
+    poly::commitment::Params,
 };
 use midnight_zk_stdlib::{
     MidnightCircuit, MidnightPK, MidnightVK, Relation, ZkStdLib, ZkStdLibArch,
@@ -82,8 +83,12 @@ pub struct Setup {
 impl Setup {
     /// Points made here, for tests only: whoever makes them can forge proofs.
     pub fn new(k: u32, message_len: usize) -> Self {
+        Self::with_points(Arc::new(Srs::unsafe_setup(k, OsRng)), message_len)
+    }
+
+    pub fn with_points(srs: Arc<Srs>, message_len: usize) -> Self {
+        let k = srs.max_k();
         let relation = Preimage(message_len);
-        let srs = Arc::new(Srs::unsafe_setup(k, OsRng));
         let stock_vk = midnight_zk_stdlib::setup_vk(&srs, &relation);
         let stock_pk = midnight_zk_stdlib::setup_pk(&relation, &stock_vk);
         let keys = Keys::adopt::<MidnightCircuit<Preimage>>(
