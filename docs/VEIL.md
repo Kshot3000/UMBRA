@@ -97,12 +97,22 @@ All from 2027-01-01. Logs and commands: [`evidence/veil.md`](evidence/veil.md).
 | Native, 4 threads | 8,192 | 1.14 s | 0.69 s | 12 of 26 | 3.1 MB |
 | Native, 4 threads | 32,768 | 3.87 s | 2.40 s | 13 of 26 | 13.6 MB |
 
-To "with help" come the upload, a round trip for each step and the helpers'
-time. In the browser case, with 40 ms round trips and the GPU below, that adds
-up to 2.0 times as fast as alone at 50 Mbit/s up, and breaks even at 3.6 Mbit/s. With
-an infinitely fast network and helper it would be 2.5 times. The sum has not been
-timed end to end (**Gap**). On four native threads, 50 Mbit/s already costs more than
-the help saves.
+**A whole proof on the clock** (**Measured**, 8,192 rows, two RTX 3090s with one
+helper each, a simulated home connection with 40 ms round trips, TLS included,
+median of 3):
+
+| Prover, one thread | Upload | Alone | With help | |
+|---|---:|---:|---:|---:|
+| WebAssembly | 50 Mbit/s | 10.4 s | 5.7 s | 1.8 times as fast |
+| WebAssembly | 20 Mbit/s | 11.9 s | 6.8 s | 1.8 times as fast |
+| Native | 50 Mbit/s | 0.98 s | 1.87 s | 1.9 times slower |
+
+So this is for provers that run as WebAssembly. Native code on the same PC is ten
+times faster to begin with, and then the connection costs more than the help
+saves. Phones have not been measured (**Gap**).
+
+**Estimate** from the first row: WebAssembly breaks even near 5 Mbit/s up, and an
+infinitely fast network and helper would make it 2.4 times as fast.
 
 **A helper's answer** (**Measured**, one multi-scalar multiplication of random
 numbers, median of 9 calls, range over 3 runs, card shared with other programs):
@@ -123,8 +133,8 @@ has not been measured.
   transforms, the quotient and the last two commitments. The released prover has no opening for
   those two. With one, as in the accelerator hooks that spike-gpu-prover
   uses, they could go out as well.
-- **It needs bandwidth.** 32 bytes for each number sent. A computer with
-  several cores and an ordinary connection is better off alone.
+- **It needs bandwidth.** 32 bytes for each number sent. A native
+  prover on an ordinary connection is better off alone.
 - **The two helpers must not work together,** and the software cannot check
   that they don't. The one-helper mode is the answer where that is not good enough.
 - **A helper learns** the circuit's size, the number of heavy steps, the time
@@ -156,6 +166,10 @@ cd veil
 cargo test --release                                        # honest, lying, leaving and snooping helpers
 cargo run --release --example measure -- 13 24              # what help saves on this machine
 cargo run --release --features cuda --example helper_bench -- 13 15 17   # needs nvcc
+
+# A whole proof over a slow link: 50 Mbit/s up, 40 ms round trips, 3 pairs of proofs
+cargo build --release --examples --bins
+target/release/examples/end_to_end target/release/umbra-helper 50 40 target/release/examples/remote_prover 13 24 3
 
 # Lend this machine (add --features cuda for an NVIDIA card)
 cargo run --release --bin umbra-helper -- 0.0.0.0:7300 points.srs

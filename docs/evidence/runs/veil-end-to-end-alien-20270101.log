@@ -1,0 +1,23 @@
+# Alien: i9-11900KF, 2x RTX 3090, WSL2, Node v20.20.2, commit 05df525, one helper per card
+# CUDA_DEVICE_ORDER=PCI_BUS_ID. Cards before the runs: 3362 and 20565 of 24576 MiB in use, 26 % and 0 % busy
+# --- prover: WebAssembly in Node, 50 Mbit/s up, 40 ms round trip
+{"k":13,"helped":false,"total_s":11.345,"own_work_s":11.345,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":5.590,"own_work_s":4.249,"waiting_s":1.342,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":10.275,"own_work_s":10.275,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":5.723,"own_work_s":4.345,"waiting_s":1.379,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":10.393,"own_work_s":10.393,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":5.750,"own_work_s":4.463,"waiting_s":1.287,"handed_out":12,"upload_bytes":3146112}
+# --- prover: WebAssembly in Node, 20 Mbit/s up, 40 ms round trip
+{"k":13,"helped":false,"total_s":12.088,"own_work_s":12.088,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":6.706,"own_work_s":4.669,"waiting_s":2.038,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":11.370,"own_work_s":11.370,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":8.695,"own_work_s":6.468,"waiting_s":2.227,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":11.910,"own_work_s":11.910,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":6.765,"own_work_s":4.701,"waiting_s":2.064,"handed_out":12,"upload_bytes":3146112}
+# --- prover: native, RAYON_NUM_THREADS=1, 50 Mbit/s up, 40 ms round trip
+{"k":13,"helped":false,"total_s":0.999,"own_work_s":0.999,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":1.837,"own_work_s":0.727,"waiting_s":1.110,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":0.929,"own_work_s":0.929,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":1.870,"own_work_s":0.777,"waiting_s":1.092,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"total_s":0.975,"own_work_s":0.975,"waiting_s":0.000,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"total_s":1.970,"own_work_s":0.756,"waiting_s":1.214,"handed_out":12,"upload_bytes":3146112}

@@ -8,14 +8,20 @@ limits are in [`../VEIL.md`](../VEIL.md).
 | A prover's own work with and without help, one thread in WebAssembly | shared 4-thread cloud VM, Node 22 | `cargo build --release --no-default-features --target wasm32-wasip1 --example measure`, run with `13 24` | [`runs/veil-wasm-20270101.log`](runs/veil-wasm-20270101.log) |
 | The same, native on 4 threads, two sizes | the same VM | `cargo run --release --example measure -- 13 24`, and `-- 15 700` | [`runs/veil-native-20270101.log`](runs/veil-native-20270101.log) |
 | A helper's answer on an RTX 3090 and a CPU, and whether they agree | alien, one of 2× RTX 3090 | `cargo run --release --features cuda --example helper_bench -- 13 15 17`, three times | [`runs/veil-gpu-alien-20270101.log`](runs/veil-gpu-alien-20270101.log) |
+| Whole proofs over a simulated home connection, WebAssembly and native | alien, one helper on each of 2× RTX 3090, Node 20 | `end_to_end <umbra-helper> 50 40 node ../scripts/run_wasi.mjs <remote_prover.wasm> 13 24 3`, again at 20 Mbit/s, and with the native `remote_prover` | [`runs/veil-end-to-end-alien-20270101.log`](runs/veil-end-to-end-alien-20270101.log) |
 | Honest, lying, leaving and snooping helpers, and two helpers over TLS | both | `cargo test --release` | CI |
 
 Notes:
 
 - `own_work_s` is the time to prove and check the proof, without the time spent
   waiting for helpers. Upload, round trips and the helpers' time come on top.
-  **No proof has been timed end to end across a real network to a GPU.** The
-  page and the design doc add these parts up and say so.
+  `total_s` in the end-to-end log includes all of it.
+- In the end-to-end runs the prover, both helpers and the simulated connection
+  shared one PC. The link limits and delays real TLS traffic between processes.
+  **No proof has been timed across a real network, or in a browser (Gap).** One
+  helped run at 20 Mbit/s took 8.7 s against 6.7 and 6.8 s for the others.
+- The page's slider calculates other speeds from the 50 Mbit/s run. For
+  20 Mbit/s it gives 2.10 s of waiting, and the run measured 2.06 s.
 - The circuit is a SHA-256 preimage built with Midnight's standard library:
   24 bytes at k = 13 and 700 bytes at k = 15. The public points were made on
   the spot, which changes nothing about speed.

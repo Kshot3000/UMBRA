@@ -1,13 +1,13 @@
 {
   "page": {
-    "source": "evidence/runs/veil-wasm-20270101.log",
-    "intro": "A browser wallet proving a SHA-256 preimage, a small Midnight circuit of 8,192 rows, on one thread. Alone it takes 12.7 seconds.",
-    "note": "Measured: the device's work (WebAssembly in Node on a cloud machine) and an RTX 3090's answers. Added up, not timed end to end: the upload of 3.1 MB and 12 round trips of 40 ms. A computer that proves on many cores gains little or nothing.",
-    "alone_s": 12.671,
-    "own_work_s": 5.123,
-    "helper_s": 0.081,
+    "source": "evidence/runs/veil-end-to-end-alien-20270101.log",
+    "intro": "A WebAssembly prover, as a browser wallet would use, proving a SHA-256 preimage: a small Midnight circuit of 8,192 rows, on one thread. Alone it takes 10.4 seconds.",
+    "note": "Timed start to finish with two RTX 3090s behind a simulated home connection with 40 ms round trips: 5.7 s at 50 Mbit/s up and 6.8 s at 20. Other speeds are calculated from the 50 Mbit/s run. The prover ran in Node on a desktop PC. A native app on that PC needs 1 second alone and gets slower with help.",
+    "alone_s": 10.393,
+    "own_work_s": 4.345,
+    "helper_s": 0.359,
     "round_trips_s": 0.48,
     "upload_bytes": 3146112,
-    "helper_name": "RTX 3090s"
+    "helper_name": "RTX 3090s and encryption"
   }
 }

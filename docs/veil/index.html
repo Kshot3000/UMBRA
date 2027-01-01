@@ -25,7 +25,7 @@
   <main id="main" class="veil shell">
     <section class="veil-hero">
       <h1>Borrow a GPU. Keep your secret.</h1>
-      <p class="veil-lede">Every private transaction on Midnight needs a proof, and proofs are slow on weak devices. A stranger's graphics card could help, but a remote proof server gets to read what you are proving. These helpers get random numbers.</p>
+      <p class="veil-lede">Every private transaction on Midnight needs a proof, and proofs are slow in a browser. A stranger's graphics card could help, but a remote proof server gets to read what you are proving. These helpers get random numbers.</p>
     </section>
 
     <noscript><p class="status">This page needs JavaScript and WebAssembly.</p></noscript>
@@ -88,7 +88,7 @@
       <ul>
         <li><strong>The two helpers must not work together.</strong> Put both halves side by side and the secret numbers are back. A second mode needs only one helper, trusted for nothing, if your device prepares while it is idle.</li>
         <li><strong>A helper does learn</strong> the size of your circuit, when you prove, and your network address.</li>
-        <li><strong>It removes the heaviest part of the work, not all of it.</strong> That caps the gain at about 2.5 times here, however fast the GPU.</li>
+        <li><strong>It removes the heaviest part of the work, not all of it.</strong> That caps the gain at about 2.4 times here, however fast the GPU.</li>
         <li><strong>On this page the helpers run on your own device,</strong> so you can look inside them. That makes the page slower, not faster. The timings above were measured separately.</li>
         <li><strong>It is a research prototype.</strong> Nobody outside the project has reviewed it. Do not use it with real funds.</li>
       </ul>

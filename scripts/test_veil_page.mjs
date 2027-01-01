@@ -37,10 +37,13 @@ assert(left.fallbacks > 0);
 // The page's numbers are the recorded ones.
 const results = JSON.parse(readFileSync(new URL('../docs/veil/results.json', import.meta.url)));
 const log = readFileSync(new URL(`../docs/${results.page.source}`, import.meta.url), 'utf8');
-const runs = log.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((r) => r.k === 13);
+const [, part] = log.split('# --- ');  // WebAssembly at 50 Mbit/s
+const runs = part.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((r) => r.k === 13);
 const median = (v) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)];
-const own = (helped) => median(runs.filter((r) => r.helped === helped).map((r) => r.own_work_s));
-assert.equal(results.page.alone_s, own(false));
-assert.equal(results.page.own_work_s, own(true));
-assert.equal(results.page.upload_bytes, runs.find((r) => r.helped).upload_bytes);
+const middle = (helped, what) => median(runs.filter((r) => r.helped === helped).map((r) => r[what]));
+assert.equal(results.page.alone_s, middle(false, 'total_s'));
+assert.equal(results.page.own_work_s, middle(true, 'own_work_s'));
+const {upload_bytes: sent, round_trips_s: trips, helper_s: helpers} = results.page;
+assert(Math.abs(sent * 8 / 50e6 + trips + helpers - middle(true, 'waiting_s')) < 0.001);
+assert.equal(sent, runs.find((r) => r.helped).upload_bytes);
 console.log(`PASS: ${file} proves, catches both liars, survives one leaving, and shows the recorded timings.`);
