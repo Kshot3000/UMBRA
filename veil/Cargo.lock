@@ -1417,6 +1417,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "umbra-veil-web"
+version = "0.1.0"
+dependencies = [
+ "blake2b_simd",
+ "ff",
+ "group",
+ "midnight-circuits",
+ "midnight-proofs",
+ "midnight-zk-stdlib",
+ "rand",
+ "umbra-veil",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"

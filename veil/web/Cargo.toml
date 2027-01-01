@@ -1,0 +1,20 @@
+[package]
+name = "umbra-veil-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The page at docs/veil: a real Midnight proof, made with helpers you can turn against it"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+umbra-veil = { path = "..", default-features = false }
+midnight-circuits = "=7.3.1"
+midnight-proofs = { version = "=0.8.3", default-features = false, features = ["circuit-params", "committed-instances"] }
+midnight-zk-stdlib = "=2.4.1"
+blake2b_simd = "1"
+ff = "0.13"
+group = "0.13"
+rand = "0.8"

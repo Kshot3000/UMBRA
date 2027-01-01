@@ -80,8 +80,11 @@ mod tests {
     fn halves_add_up_to_the_secret() {
         let secret: Vec<Fq> = (0..100).map(|_| Fq::random(OsRng)).collect();
         let seed = fresh_seed(&mut OsRng);
-        let sum: Vec<Fq> =
-            mask(&secret, &seed).iter().zip(expand(&seed, 100)).map(|(a, b)| *a + b).collect();
+        let sum: Vec<Fq> = mask(&secret, &seed)
+            .iter()
+            .zip(expand(&seed, 100))
+            .map(|(a, b)| *a + b)
+            .collect();
         assert_eq!(sum, secret);
     }
 

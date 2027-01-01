@@ -19,14 +19,20 @@ use umbra_veil::{
 };
 
 fn main() {
-    let args: Vec<usize> =
-        std::env::args().skip(1).map(|a| a.parse().expect("a number")).collect();
+    let args: Vec<usize> = std::env::args()
+        .skip(1)
+        .map(|a| a.parse().expect("a number"))
+        .collect();
     let (k, len) = (args[0] as u32, args[1]);
     let s = Setup::new(k, len);
     let message = vec![7; len];
     let helper = || Arc::new(InProcess(Cpu::new(s.srs.clone())));
-    for helped in [false, true, false, true] {
-        let help = if helped { Help::Two(helper(), helper()) } else { Help::Nobody };
+    for helped in [false, true, false, true, false, true] {
+        let help = if helped {
+            Help::Two(helper(), helper())
+        } else {
+            Help::Nobody
+        };
         let start = Instant::now();
         let (proof, r) = s.prove(&message, help).expect("an honest proof");
         let total = start.elapsed();

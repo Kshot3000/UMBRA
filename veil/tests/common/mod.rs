@@ -13,7 +13,9 @@ use midnight_proofs::{
     circuit::{Layouter, Value},
     plonk::Error,
 };
-use midnight_zk_stdlib::{MidnightCircuit, MidnightPK, MidnightVK, Relation, ZkStdLib, ZkStdLibArch};
+use midnight_zk_stdlib::{
+    MidnightCircuit, MidnightPK, MidnightVK, Relation, ZkStdLib, ZkStdLibArch,
+};
 use rand::rngs::OsRng;
 use sha2::{Digest, Sha256};
 use umbra_veil::{
@@ -32,7 +34,10 @@ impl Relation for Preimage {
     type Error = Error;
 
     fn format_instance(hash: &[u8; 32]) -> Result<Vec<Fq>, Error> {
-        Ok(hash.iter().flat_map(AssignedByte::<Fq>::as_public_input).collect())
+        Ok(hash
+            .iter()
+            .flat_map(AssignedByte::<Fq>::as_public_input)
+            .collect())
     }
 
     fn circuit(
@@ -44,11 +49,15 @@ impl Relation for Preimage {
     ) -> Result<(), Error> {
         let bytes = std.assign_many(layouter, &message.transpose_vec(self.0))?;
         let hash = std.sha2_256(layouter, &bytes)?;
-        hash.iter().try_for_each(|b| std.constrain_as_public_input(layouter, b))
+        hash.iter()
+            .try_for_each(|b| std.constrain_as_public_input(layouter, b))
     }
 
     fn used_chips(&self) -> ZkStdLibArch {
-        ZkStdLibArch { sha2_256: true, ..Default::default() }
+        ZkStdLibArch {
+            sha2_256: true,
+            ..Default::default()
+        }
     }
 
     fn write_relation<W: std::io::Write>(&self, _: &mut W) -> std::io::Result<()> {
@@ -82,8 +91,15 @@ impl Setup {
             (relation.used_chips(), k as u8),
         )
         .unwrap();
-        let mut s =
-            Setup { k, relation, srs, stock_vk, stock_pk, keys, plan: Plan::default() };
+        let mut s = Setup {
+            k,
+            relation,
+            srs,
+            stock_vk,
+            stock_pk,
+            keys,
+            plan: Plan::default(),
+        };
         let sample = vec![0xa5; message_len];
         s.plan = s
             .with_public(&sample, |circuit, public| {
@@ -110,12 +126,20 @@ impl Setup {
             Value::known(message.to_vec()),
             Some(self.k),
         );
-        f(circuit, &Public { committed: &[G1::identity()], columns: &[&[], &values] })
+        f(
+            circuit,
+            &Public {
+                committed: &[G1::identity()],
+                columns: &[&[], &values],
+            },
+        )
     }
 
     pub fn prove(&self, message: &[u8], help: Help) -> Result<(Vec<u8>, Report), prove::Error> {
         self.with_public(message, |circuit, public| {
-            prove::prove(&self.srs, &self.keys, circuit, public, &self.plan, help, OsRng)
+            prove::prove(
+                &self.srs, &self.keys, circuit, public, &self.plan, help, OsRng,
+            )
         })
     }
 

@@ -118,6 +118,9 @@ Done as a prototype (evidence: `docs/evidence/u6.md`).
 - ✅ Optimistic re-execution with a one-step fraud proof, as a prototype
   of its own: `umbra-court` and a Cardano contract (`docs/COURT.md`).
   Not yet joined to the Midnight bridge or the CUDA backend.
+- ✅ Untrusted GPUs helping with Midnight's own proofs, as a prototype:
+  `veil/` (`docs/VEIL.md`). Open: a browser transport, the last two
+  commitments of a proof, a wallet circuit, and a way to pay and find helpers.
 - ✅ Demo: an encrypted-tally variant of **Silent Gavel**, the
   sealed-bid auction already live on Midnight Preview in the Midnight
   Dapps work — restricted to addition-only tallying, so the demo is

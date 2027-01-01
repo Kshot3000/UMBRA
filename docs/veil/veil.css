@@ -1,0 +1,50 @@
+/* On top of ../umbra.css. Red is only ever something exposed or wrong. */
+.veil-header{display:flex;align-items:center;justify-content:space-between;min-height:72px}
+.veil{--wrong:#ff7a6b;max-width:940px;padding-bottom:96px}
+.veil-hero{padding:clamp(32px,7vw,72px) 0 clamp(24px,4vw,40px)}
+.veil-hero h1{font-size:clamp(2.5rem,8.5vw,4.7rem);font-weight:750;letter-spacing:-.05em;max-width:11em;text-wrap:balance}
+.veil-lede{font-size:clamp(1.08rem,2.5vw,1.3rem);max-width:37em;margin-top:22px;line-height:1.55;color:var(--text)}
+.act{border-top:1px solid var(--line);padding:32px 0 40px}
+.act h2{font-size:clamp(1.5rem,4vw,2rem)}
+.act h2+p{margin-top:10px;max-width:44em}
+.status{margin-top:16px;min-height:1.6em;color:var(--muted);font-size:.95rem}
+.status.bad{color:var(--wrong)}
+.fine{font-size:.86rem;line-height:1.5;color:var(--muted)}
+.veil label{display:grid;gap:6px;font-size:.9rem;color:var(--body);font-weight:600}
+.secret{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:end;margin-top:22px}
+.secret input{background:var(--panel-deep);border:1px solid #403653;border-radius:7px;color:var(--text);font:600 1.1rem/1.2 var(--font);padding:11px 14px;width:100%;min-height:48px}
+.secret .button{min-height:48px}
+.views{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+.view{display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.view h3{font-size:1.05rem;letter-spacing:-.015em}
+.view .fine{margin-top:auto}
+.view.exposed{border-color:#7a3a38}
+.plain{display:grid;place-content:center;height:160px;padding:12px;border-radius:6px;background:#2a1216;color:#ffc3ba;font-size:1.25rem;font-weight:650;line-height:1.35;text-align:center;overflow:auto;overflow-wrap:anywhere}
+.seeds{height:160px;margin:0;padding:10px 12px;list-style:none;overflow:auto;border-radius:6px;background:var(--panel-deep);font:500 .76rem/1.6 var(--mono);color:var(--accent);overflow-wrap:anywhere}
+.seeds li+li{margin-top:6px}
+.view canvas{display:block;width:100%;height:160px;border-radius:6px;background:var(--panel-deep);image-rendering:pixelated;object-fit:cover}
+.verdict{margin-top:20px;border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:10px;background:var(--panel);padding:20px 22px}
+.verdict.caught{border-left-color:var(--wrong)}
+.verdict h3{font-size:1.35rem}
+.verdict p{margin-top:8px;max-width:46em}
+.verdict code{display:block;margin-top:12px;font:500 .78rem/1.5 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.turns{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.slider{max-width:30em;margin-top:22px}
+.slider output{color:var(--text);font-variant-numeric:tabular-nums}
+.slider input{width:100%;min-height:32px;accent-color:var(--accent)}
+.bars{display:grid;gap:16px;margin-top:20px}
+.bar-label{display:flex;justify-content:space-between;gap:12px;font-size:.95rem;color:var(--body)}
+.bar-label strong{font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:2px;height:30px;margin-top:6px}
+.bar i{display:block;border-radius:3px;min-width:2px}
+.own{background:var(--accent-dark)}
+.sent{background:var(--warning)}
+.gpu{background:var(--teal)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.88rem;color:var(--body)}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.limits ul{margin:18px 0;padding-left:1.1em;display:grid;gap:10px;color:var(--body);max-width:46em}
+@media (max-width:720px){
+  .secret{grid-template-columns:1fr}
+  .views{grid-template-columns:1fr}
+  .turns .button{flex:1 1 100%}
+}

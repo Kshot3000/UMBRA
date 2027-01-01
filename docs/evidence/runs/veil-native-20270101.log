@@ -1,0 +1,14 @@
+# native x86-64, 4 threads, examples/measure.rs 13 24
+{"k":13,"helped":false,"own_work_s":1.105,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"own_work_s":0.690,"commitments":26,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"own_work_s":1.135,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"own_work_s":0.676,"commitments":26,"handed_out":12,"upload_bytes":3146112}
+{"k":13,"helped":false,"own_work_s":1.143,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":13,"helped":true,"own_work_s":0.689,"commitments":26,"handed_out":12,"upload_bytes":3146112}
+# native x86-64, 4 threads, examples/measure.rs 15 700
+{"k":15,"helped":false,"own_work_s":4.134,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":15,"helped":true,"own_work_s":2.611,"commitments":26,"handed_out":13,"upload_bytes":13631904}
+{"k":15,"helped":false,"own_work_s":3.723,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":15,"helped":true,"own_work_s":2.351,"commitments":26,"handed_out":13,"upload_bytes":13631904}
+{"k":15,"helped":false,"own_work_s":3.869,"commitments":26,"handed_out":0,"upload_bytes":0}
+{"k":15,"helped":true,"own_work_s":2.396,"commitments":26,"handed_out":13,"upload_bytes":13631904}

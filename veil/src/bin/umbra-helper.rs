@@ -26,10 +26,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Arc::new(umbra_veil::engine::Cpu::new(srs.clone())), "CPU");
 
     let identity = net::Identity::generate()?;
-    let print: String = identity.fingerprint().iter().map(|b| format!("{b:02x}")).collect();
+    let print: String = identity
+        .fingerprint()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let listener = TcpListener::bind(addr)?;
-    println!("listening on {} ({name}, k = {})", listener.local_addr()?, srs.max_k());
+    println!(
+        "listening on {} ({name}, k = {})",
+        listener.local_addr()?,
+        srs.max_k()
+    );
     println!("fingerprint {print}");
-    net::serve(listener, identity, net::srs_id(&srs), 1 << srs.max_k(), engine)?;
+    net::serve(
+        listener,
+        identity,
+        net::srs_id(&srs),
+        1 << srs.max_k(),
+        engine,
+    )?;
     Ok(())
 }

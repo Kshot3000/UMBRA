@@ -30,13 +30,22 @@ impl Plan {
     /// least half of its numbers are full-size.
     pub(crate) fn record(&mut self, basis: Basis, sample: &[Fq]) {
         let full = sample.iter().filter(|x| !is_short(x)).count();
-        self.steps.push(Step { basis, n: sample.len(), delegate: 2 * full >= sample.len() });
+        self.steps.push(Step {
+            basis,
+            n: sample.len(),
+            delegate: 2 * full >= sample.len(),
+        });
     }
 
     /// Whether step `i` is handed out. A proof of another shape than the
     /// plan's gets no help rather than a wrong answer.
     pub(crate) fn delegates(&self, i: usize, basis: Basis, n: usize) -> bool {
-        self.steps.get(i) == Some(&Step { basis, n, delegate: true })
+        self.steps.get(i)
+            == Some(&Step {
+                basis,
+                n,
+                delegate: true,
+            })
     }
 
     pub fn delegated(&self) -> impl Iterator<Item = &Step> {
@@ -60,7 +69,10 @@ mod tests {
     #[test]
     fn small_columns_stay_and_large_ones_go() {
         let mut plan = Plan::default();
-        plan.record(Basis::Lagrange, &[Fq::ONE, -Fq::ONE, Fq::ZERO, Fq::from(u64::MAX)]);
+        plan.record(
+            Basis::Lagrange,
+            &[Fq::ONE, -Fq::ONE, Fq::ZERO, Fq::from(u64::MAX)],
+        );
         plan.record(Basis::Monomial, &[Fq::random(OsRng); 4]);
         assert!(!plan.delegates(0, Basis::Lagrange, 4));
         assert!(plan.delegates(1, Basis::Monomial, 4));

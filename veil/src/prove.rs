@@ -57,12 +57,12 @@ impl Keys {
         #[allow(unused)] params: C::Params,
     ) -> io::Result<Self> {
         let bytes = pk.to_bytes(SerdeFormat::RawBytesUnchecked);
-        let pk_veiled = ProvingKey::from_bytes::<C>(
-            &bytes,
-            SerdeFormat::RawBytesUnchecked,
-            params,
-        )?;
-        Ok(Keys { vk: pk.get_vk().clone(), pk: pk_veiled })
+        let pk_veiled =
+            ProvingKey::from_bytes::<C>(&bytes, SerdeFormat::RawBytesUnchecked, params)?;
+        Ok(Keys {
+            vk: pk.get_vk().clone(),
+            pk: pk_veiled,
+        })
     }
 }
 
@@ -101,7 +101,13 @@ pub fn prove<C: Circuit<Fq>>(
     help: Help,
     rng: impl RngCore + CryptoRng,
 ) -> Result<(Vec<u8>, Report), Error> {
-    let params = VeilParams::new(srs.clone(), Mode::Prove { plan: plan.clone(), help });
+    let params = VeilParams::new(
+        srs.clone(),
+        Mode::Prove {
+            plan: plan.clone(),
+            help,
+        },
+    );
     let proof = run(&params, keys, circuit, public, rng)?;
     let session = params.session.lock().expect("proving is over");
     if verify(srs, keys, public, &proof).is_ok() {
@@ -143,6 +149,10 @@ pub fn verify(srs: &Srs, keys: &Keys, public: &Public, proof: &[u8]) -> Result<(
         &[&public.columns[public.committed.len()..]],
         &mut transcript,
     )?;
-    transcript.assert_empty().map_err(|_| plonk::Error::Opening)?;
-    guard.verify(&srs.verifier_params()).map_err(|_| plonk::Error::Opening)
+    transcript
+        .assert_empty()
+        .map_err(|_| plonk::Error::Opening)?;
+    guard
+        .verify(&srs.verifier_params())
+        .map_err(|_| plonk::Error::Opening)
 }

@@ -2,7 +2,10 @@
 
 use std::{io, sync::Arc};
 
-use midnight_proofs::poly::{commitment::{Params, PolynomialCommitmentScheme}, EvaluationDomain};
+use midnight_proofs::poly::{
+    commitment::{Params, PolynomialCommitmentScheme},
+    EvaluationDomain,
+};
 
 use crate::{
     share::{Basis, Share},
@@ -31,7 +34,10 @@ impl Engine for Cpu {
     fn msm(&self, basis: Basis, scalars: &[Fq]) -> io::Result<G1> {
         let n = 1usize << self.srs.max_k();
         if scalars.is_empty() || scalars.len() > n {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "length outside the SRS"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "length outside the SRS",
+            ));
         }
         let mut v = scalars.to_vec();
         v.resize(n, <Fq as ff::Field>::ZERO);

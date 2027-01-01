@@ -48,7 +48,12 @@ impl MaskBank {
             .map(|s| {
                 let seed = fresh_seed(&mut OsRng);
                 let point = engine.msm(s.basis, &crate::share::expand(&seed, s.n))?;
-                Ok(Mask { basis: s.basis, n: s.n, seed, point })
+                Ok(Mask {
+                    basis: s.basis,
+                    n: s.n,
+                    seed,
+                    point,
+                })
             })
             .collect::<io::Result<_>>()
             .map(MaskBank)
@@ -112,13 +117,24 @@ pub struct VeilParams {
 
 impl VeilParams {
     pub(crate) fn new(srs: Arc<Srs>, mode: Mode) -> Self {
-        let session = Session { mode, report: Report::default(), queries: vec![] };
-        VeilParams { srs, session: Arc::new(Mutex::new(session)) }
+        let session = Session {
+            mode,
+            report: Report::default(),
+            queries: vec![],
+        };
+        VeilParams {
+            srs,
+            session: Arc::new(Mutex::new(session)),
+        }
     }
 
     fn commit_with(&self, basis: Basis, scalars: &[Fq], local: impl FnOnce() -> G1) -> G1 {
         let mut session = self.session.lock().expect("no commitment panics");
-        let Session { mode, report, queries } = &mut *session;
+        let Session {
+            mode,
+            report,
+            queries,
+        } = &mut *session;
         let step = report.commitments;
         report.commitments += 1;
         let (plan, help) = match mode {
@@ -146,10 +162,15 @@ impl VeilParams {
                 report.waiting += start.elapsed();
                 match answers {
                     (Ok(x), Ok(y)) => {
-                        for (helper, (share, answer)) in
-                            shares.into_iter().zip([x, y]).enumerate()
+                        for (helper, (share, answer)) in shares.into_iter().zip([x, y]).enumerate()
                         {
-                            queries.push(Query { helper, basis, n, share, answer });
+                            queries.push(Query {
+                                helper,
+                                basis,
+                                n,
+                                share,
+                                answer,
+                            });
                         }
                         Some(x + y)
                     }
@@ -163,7 +184,13 @@ impl VeilParams {
                 let answer = helper.commit(basis, n, &share);
                 report.waiting += start.elapsed();
                 let answer = answer.ok()?;
-                queries.push(Query { helper: 0, basis, n, share, answer });
+                queries.push(Query {
+                    helper: 0,
+                    basis,
+                    n,
+                    share,
+                    answer,
+                });
                 Some(answer + m.point)
             }),
         };
@@ -228,7 +255,10 @@ impl PolynomialCommitmentScheme<Fq> for Veiled {
     type VerificationGuard = VeiledGuard;
 
     fn gen_params(k: u32) -> VeilParams {
-        let mode = Mode::Prove { plan: Plan::default(), help: Help::Nobody };
+        let mode = Mode::Prove {
+            plan: Plan::default(),
+            help: Help::Nobody,
+        };
         VeilParams::new(Arc::new(Stock::gen_params(k)), mode)
     }
 
@@ -241,7 +271,9 @@ impl PolynomialCommitmentScheme<Fq> for Veiled {
     }
 
     fn commit_lagrange(params: &VeilParams, poly: &Polynomial<Fq, LagrangeCoeff>) -> G1 {
-        params.commit_with(Basis::Lagrange, poly, || Stock::commit_lagrange(&params.srs, poly))
+        params.commit_with(Basis::Lagrange, poly, || {
+            Stock::commit_lagrange(&params.srs, poly)
+        })
     }
 
     /// The last two commitments of a proof are made in here, where the
@@ -277,9 +309,9 @@ pub(crate) fn blame(queries: &[Query], engine: &dyn Engine) -> io::Result<Vec<us
     let mut groups = std::collections::BTreeMap::<(usize, Basis), (Vec<Fq>, G1)>::new();
     for q in queries {
         let weight = Fq::random(OsRng);
-        let (sum, claimed) = groups.entry((q.helper, q.basis)).or_insert_with(|| {
-            (vec![], <G1 as group::Group>::identity())
-        });
+        let (sum, claimed) = groups
+            .entry((q.helper, q.basis))
+            .or_insert_with(|| (vec![], <G1 as group::Group>::identity()));
         if sum.len() < q.n {
             sum.resize(q.n, Fq::ZERO);
         }

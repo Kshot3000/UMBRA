@@ -14,6 +14,15 @@ multi-party encrypted data (sealed-bid auctions, private order books,
 confidential inference) without ever decrypting it, replacing
 trusted-hardware assumptions (TEEs) with lattice-based mathematics.
 
+## Borrow a GPU, keep your secret
+
+Midnight advises against proving on someone else's machine, because that
+machine reads what is being proved. **[umbra.kshot.tech/veil](https://umbra.kshot.tech/veil/)**
+makes a real Midnight proof with two helpers that only ever see random
+numbers, and lets you turn them against you. The prover is Midnight's released
+one, unmodified. A helper can be an ordinary gaming card.
+[How it works, what it saves and what it does not protect](docs/VEIL.md).
+
 ## Try to cheat it
 
 An operator who cannot read your bids can still lie about who won.
@@ -42,6 +51,7 @@ never presented as measurements.
 | Midnight Compact bridge prototype + Silent Gavel tally demo | ✅ Commit → compute → settle worker flow and an addition-only encrypted tally (5 contributions → 397, exact) run end to end; the hash-only Compact job-board contract compiles with `compact 0.5.3` — **compiled, not deployed** ([U6](docs/evidence/u6.md)) |
 | Standalone TFHE-rs GPU benchmark (Silent Gavel load test) | ✅ Ran on an RTX 3090 in WSL2; PBS 2.16× GPU over CPU ([HERMES-U2](docs/evidence/hermes-u2.md), [U2B](docs/evidence/hermes-u2.md)) |
 | Proving a worker wrong on Cardano ([UMBRA Court](docs/COURT.md)) | ✅ An encrypted auction with winner selection, every number of which can be disputed. A dispute ends with a contract checking one number: at most 9,343 bytes and 26% of a transaction's memory, in an emulator. **Not deployed, not reviewed** ([evidence](docs/evidence/court.md)) |
+| Private help with Midnight proofs ([UMBRA Veil](docs/VEIL.md)) | ✅ Two untrusted helpers, or one, do the heaviest steps of a proof by `midnight-proofs` 0.8.3, and Midnight's verifier accepts it. A single-threaded WebAssembly build goes from 12.7 to 5.1 s of its own work, plus 3.1 MB of upload. An RTX 3090 gives the CPU's exact answers. **Not reviewed; a multi-core computer gains little** ([evidence](docs/evidence/veil.md)) |
 | Threshold decryption, distributed keys | ❌ Design discussion only (critique §4) — not implemented |
 | Production samplers (CSPRNG + CDT/Knuth–Yao) | ❌ Not implemented — the Phase 1 deterministic PRNG and sampler remain; see Limits |
 | Security | ⚠️ **No production security claim.** Teaching parameter sets, a deterministic non-cryptographic PRNG, and a non-constant-time sampler. Do not protect real data with this. |
@@ -106,6 +116,7 @@ crates/
   umbra-node/      Worker demo binaries (local demos, not yet a daemon)
   umbra-midnight/  Commit / Compute / Settle bridge (hash-only,
                    placeholder commitment — not a ZK proof)
+veil/              Private help with Midnight proofs (its own workspace)
 contracts/
   cardano/             The contract that settles a dispute (Aiken)
   umbra-tally.compact  Hash-only Compact job board (compiles; not deployed)
@@ -113,6 +124,7 @@ docs/
   ARCHITECTURE_CRITIQUE.md   Bottlenecks, RNS, threshold security,
                              verifiable execution, Midnight gaps
   COURT.md                   Proving a worker wrong on Cardano
+  VEIL.md                    Untrusted GPUs helping with Midnight proofs
   ROADMAP.md                 The 4 phases
   HERMES_BRIEF.md            Historical Phase 2 hardware-seat brief
   LATTICE_THREAT_MODEL.md    Binding security commitments + review log

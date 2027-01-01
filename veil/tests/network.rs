@@ -2,7 +2,11 @@
 
 mod common;
 
-use std::{io, net::{SocketAddr, TcpListener}, sync::Arc};
+use std::{
+    io,
+    net::{SocketAddr, TcpListener},
+    sync::Arc,
+};
 
 use common::Setup;
 use ff::Field;
@@ -36,7 +40,10 @@ fn two_helpers_over_the_network() {
     let second = Arc::new(Remote::connect(b, pb, id).unwrap());
     let (proof, report) = s.prove(message, Help::Two(first.clone(), second)).unwrap();
     assert!(s.stock_accepts(message, &proof));
-    assert_eq!((report.delegated, report.fallbacks), (s.plan.delegated().count(), 0));
+    assert_eq!(
+        (report.delegated, report.fallbacks),
+        (s.plan.delegated().count(), 0)
+    );
 
     // A machine in the middle has another certificate.
     assert!(Remote::connect(a, pb, id).is_err());
@@ -46,9 +53,16 @@ fn two_helpers_over_the_network() {
 
     // A request beyond the public points ends that connection, and only that.
     let v: Vec<Fq> = (0..4).map(|_| Fq::random(OsRng)).collect();
-    assert!(first.commit(Basis::Monomial, (1 << s.k) + 1, &Share::Seed([1; 32])).is_err());
-    assert!(first.commit(Basis::Monomial, 4, &Share::Masked(v.clone())).is_err());
+    assert!(first
+        .commit(Basis::Monomial, (1 << s.k) + 1, &Share::Seed([1; 32]))
+        .is_err());
+    assert!(first
+        .commit(Basis::Monomial, 4, &Share::Masked(v.clone()))
+        .is_err());
     let again = Remote::connect(a, pa, id).unwrap();
     let local = Cpu::new(s.srs.clone()).msm(Basis::Monomial, &v).unwrap();
-    assert_eq!(again.commit(Basis::Monomial, 4, &Share::Masked(v)).unwrap(), local);
+    assert_eq!(
+        again.commit(Basis::Monomial, 4, &Share::Masked(v)).unwrap(),
+        local
+    );
 }

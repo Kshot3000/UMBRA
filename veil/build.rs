@@ -12,7 +12,9 @@ fn main() {
         nv.cuda(true)
             .opt_level(3)
             .flag("-std=c++17")
-            .flag(format!("-gencode=arch=compute_{arch},code=[sm_{arch},compute_{arch}]"))
+            .flag(format!(
+                "-gencode=arch=compute_{arch},code=[sm_{arch},compute_{arch}]"
+            ))
             .define("FEATURE_BLS12_381", None)
             .define("TAKE_RESPONSIBILITY_FOR_ERROR_MESSAGE", None)
             .include(sppark)

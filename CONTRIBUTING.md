@@ -24,7 +24,8 @@ node scripts/test_website.cjs docs
 node scripts/test_court_page.mjs
 ```
 
-The commands for the Cardano contract are at the end of `docs/COURT.md`.
+The commands for the Cardano contract are at the end of `docs/COURT.md`, and
+those for `veil/`, which is a workspace of its own, at the end of `docs/VEIL.md`.
 
 If the Python command is `python3` on the local machine, substitute
 that name. The product gate invokes Cargo using the selected rustup

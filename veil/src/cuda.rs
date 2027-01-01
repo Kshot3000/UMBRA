@@ -9,7 +9,10 @@ use std::{ffi::c_void, io, sync::Mutex};
 use blst::{blst_fp, blst_fr};
 use group::{prime::PrimeCurveAffine, Curve, Group};
 use midnight_curves::{CurveAffine, G1Affine};
-use midnight_proofs::{poly::commitment::Params, utils::{helpers::ProcessedSerdeObject, SerdeFormat}};
+use midnight_proofs::{
+    poly::commitment::Params,
+    utils::{helpers::ProcessedSerdeObject, SerdeFormat},
+};
 
 // Links sppark's device management, which the kernel calls.
 use sppark as _;
@@ -53,7 +56,10 @@ impl Cuda {
         let monomial: Vec<G1> = (0..n)
             .map(|_| G1::read(&mut rest, SerdeFormat::RawBytesUnchecked))
             .collect::<io::Result<_>>()?;
-        Ok(Cuda { n, bases: Mutex::new([upload(&monomial)?, upload(srs.g_lagrange())?]) })
+        Ok(Cuda {
+            n,
+            bases: Mutex::new([upload(&monomial)?, upload(srs.g_lagrange())?]),
+        })
     }
 }
 
@@ -75,11 +81,17 @@ fn upload(points: &[G1]) -> io::Result<Resident> {
 impl Engine for Cuda {
     fn msm(&self, basis: Basis, scalars: &[Fq]) -> io::Result<G1> {
         if scalars.is_empty() || scalars.len() > self.n {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "length outside the SRS"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "length outside the SRS",
+            ));
         }
         let raw: Vec<[u64; 4]> = scalars.iter().map(|x| blst_fr::from(*x).l).collect();
         let mut out = Point::default();
-        let bases = self.bases.lock().map_err(|_| io::Error::other("an earlier call panicked"))?;
+        let bases = self
+            .bases
+            .lock()
+            .map_err(|_| io::Error::other("an earlier call panicked"))?;
         // SAFETY: lengths and layouts are as the kernel asserts, and the
         // resident points outlive the call.
         let status = unsafe {

@@ -75,7 +75,10 @@ impl Identity {
         let made = rcgen::generate_simple_self_signed(vec!["umbra-helper".into()])
             .map_err(io::Error::other)?;
         let key = PrivateKeyDer::try_from(made.key_pair.serialize_der()).map_err(bad)?;
-        Ok(Identity { cert: made.cert.into(), key })
+        Ok(Identity {
+            cert: made.cert.into(),
+            key,
+        })
     }
 
     /// What a client needs to know to trust that it reached this helper.
@@ -102,7 +105,9 @@ pub fn serve(
     let open = Arc::new(AtomicUsize::new(0));
     loop {
         // A failed accept is that client's problem.
-        let Ok((tcp, _)) = listener.accept() else { continue };
+        let Ok((tcp, _)) = listener.accept() else {
+            continue;
+        };
         if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
             open.fetch_sub(1, Ordering::SeqCst);
             continue;
@@ -159,7 +164,12 @@ fn answer(
                     Option::from(Fq::from_repr(c.try_into().expect("32 bytes")))
                         .ok_or_else(|| bad("scalar"))
                 };
-                Share::Masked(bytes.chunks_exact(32).map(parse).collect::<io::Result<_>>()?)
+                Share::Masked(
+                    bytes
+                        .chunks_exact(32)
+                        .map(parse)
+                        .collect::<io::Result<_>>()?,
+                )
             }
             _ => return Err(bad("share kind")),
         };
@@ -185,7 +195,10 @@ pub struct Remote {
 
 impl Remote {
     pub fn connect(addr: SocketAddr, fingerprint: [u8; 32], srs: [u8; 32]) -> io::Result<Self> {
-        let verifier = Arc::new(Pinned { fingerprint, provider: provider() });
+        let verifier = Arc::new(Pinned {
+            fingerprint,
+            provider: provider(),
+        });
         let config = ClientConfig::builder_with_provider(provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(io::Error::other)?
@@ -206,7 +219,9 @@ impl Remote {
         if ok != [1] {
             return Err(bad("the helper has other public points"));
         }
-        Ok(Remote { stream: Mutex::new(Some(s)) })
+        Ok(Remote {
+            stream: Mutex::new(Some(s)),
+        })
     }
 }
 
@@ -217,7 +232,9 @@ fn ask(s: &mut Stream, basis: Basis, n: usize, share: &Share) -> io::Result<G1> 
     msg.extend_from_slice(&u32::try_from(n).map_err(io::Error::other)?.to_le_bytes());
     match share {
         Share::Seed(seed) => msg.extend_from_slice(seed),
-        Share::Masked(v) => v.iter().for_each(|x| msg.extend_from_slice(x.to_repr().as_ref())),
+        Share::Masked(v) => v
+            .iter()
+            .for_each(|x| msg.extend_from_slice(x.to_repr().as_ref())),
     }
     s.write_all(&msg)?;
     s.flush()?;
@@ -291,6 +308,8 @@ impl ServerCertVerifier for Pinned {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }

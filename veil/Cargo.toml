@@ -1,6 +1,7 @@
 # UMBRA Veil is its own workspace: it builds on Midnight's released prover,
 # and the main workspace stays dependency-free and builds offline.
 [workspace]
+members = ["web"]
 
 [package]
 name = "umbra-veil"

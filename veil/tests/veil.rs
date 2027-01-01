@@ -38,7 +38,11 @@ struct Spy<L> {
 
 impl<L: Fn(usize, G1) -> io::Result<G1> + Send + Sync> Spy<L> {
     fn new(lie: L) -> Arc<Self> {
-        Arc::new(Spy { engine: Cpu::new(setup().srs.clone()), seen: Mutex::default(), lie })
+        Arc::new(Spy {
+            engine: Cpu::new(setup().srs.clone()),
+            seen: Mutex::default(),
+            lie,
+        })
     }
 }
 
@@ -76,7 +80,9 @@ fn one_helper_and_masks_made_ahead_make_a_proof_that_midnight_accepts() {
 fn an_empty_mask_bank_sends_nothing() {
     let s = setup();
     let spy = Spy::new(|_, p| Ok(p));
-    let (proof, report) = s.prove(MESSAGE, Help::One(spy.clone(), MaskBank::default())).unwrap();
+    let (proof, report) = s
+        .prove(MESSAGE, Help::One(spy.clone(), MaskBank::default()))
+        .unwrap();
     assert!(s.stock_accepts(MESSAGE, &proof));
     assert_eq!(report.delegated, 0);
     assert!(spy.seen.lock().unwrap().is_empty());
@@ -102,12 +108,19 @@ fn a_lying_helper_is_caught_and_named() {
 fn a_helper_that_vanishes_costs_time_and_nothing_else() {
     let s = setup();
     let gone = Spy::new(|i, p| {
-        if i < 3 { Ok(p) } else { Err(io::ErrorKind::ConnectionReset.into()) }
+        if i < 3 {
+            Ok(p)
+        } else {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
     });
     let (proof, report) = s.prove(MESSAGE, Help::Two(gone, honest())).unwrap();
     assert!(s.stock_accepts(MESSAGE, &proof));
     assert_eq!(report.delegated, 3);
-    assert_eq!(report.delegated + report.fallbacks, s.plan.delegated().count());
+    assert_eq!(
+        report.delegated + report.fallbacks,
+        s.plan.delegated().count()
+    );
 }
 
 /// What a helper holds must fit every secret equally well. The secrets' own
@@ -125,18 +138,30 @@ fn a_snooping_helper_sees_only_random_numbers() {
     let mut distinct = std::collections::HashSet::new();
     let (mut numbers, mut top_bytes) = (0usize, [0usize; 64]);
     for (_, _, share) in b.seen.lock().unwrap().iter() {
-        let Share::Masked(v) = share else { panic!("the second helper gets masked numbers") };
+        let Share::Masked(v) = share else {
+            panic!("the second helper gets masked numbers")
+        };
         for x in v {
             numbers += 1;
             distinct.insert(x.to_repr());
             top_bytes[(x.to_repr().as_ref()[0] >> 2) as usize] += 1;
         }
     }
-    assert_eq!(distinct.len(), numbers, "no number appears twice, in either proof");
+    assert_eq!(
+        distinct.len(),
+        numbers,
+        "no number appears twice, in either proof"
+    );
     // Chi-squared over 64 buckets has mean 63 and standard deviation 11.2.
     let want = numbers as f64 / 64.0;
-    let chi2: f64 = top_bytes.iter().map(|c| (*c as f64 - want).powi(2) / want).sum();
-    assert!(chi2 < 63.0 + 6.0 * 11.3, "chi-squared {chi2} over {numbers} numbers");
+    let chi2: f64 = top_bytes
+        .iter()
+        .map(|c| (*c as f64 - want).powi(2) / want)
+        .sum();
+    assert!(
+        chi2 < 63.0 + 6.0 * 11.3,
+        "chi-squared {chi2} over {numbers} numbers"
+    );
 }
 
 /// Which steps are handed out is fixed by the plan, whatever is being proved.
@@ -147,7 +172,9 @@ fn what_is_sent_does_not_depend_on_the_secret() {
         let (a, b) = (Spy::new(|_, p| Ok(p)), Spy::new(|_, p| Ok(p)));
         s.prove(message, Help::Two(a, b.clone())).unwrap();
         let seen = b.seen.lock().unwrap();
-        seen.iter().map(|(basis, n, _)| (*basis, *n)).collect::<Vec<_>>()
+        seen.iter()
+            .map(|(basis, n, _)| (*basis, *n))
+            .collect::<Vec<_>>()
     };
     assert_eq!(shape(&[0; 24]), shape(&[0xff; 24]));
 }
