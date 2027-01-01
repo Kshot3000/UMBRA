@@ -51,7 +51,18 @@ impl Engine for Cpu {
 /// Someone who commits to a share. In-process for tests, or across a network.
 pub trait Helper: Send + Sync {
     fn commit(&self, basis: Basis, n: usize, share: &Share) -> io::Result<G1>;
+
+    /// Hands the share over and returns without the answer, so that two
+    /// helpers can work at once for a prover that has one thread. A helper
+    /// that cannot do that answers before this returns.
+    fn ask<'a>(&'a self, basis: Basis, n: usize, share: &Share) -> Answer<'a> {
+        let answer = self.commit(basis, n, share);
+        Box::new(move || answer)
+    }
 }
+
+/// Waits for what was asked.
+pub type Answer<'a> = Box<dyn FnOnce() -> io::Result<G1> + 'a>;
 
 /// An engine used directly, without a network.
 pub struct InProcess<E>(pub E);

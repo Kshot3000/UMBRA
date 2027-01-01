@@ -33,7 +33,7 @@ use rustls::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    engine::{Engine, Helper},
+    engine::{Answer, Engine, Helper},
     share::{Basis, Share},
     Fq, Srs, G1,
 };
@@ -188,7 +188,8 @@ fn answer(
 
 type Stream = StreamOwned<ClientConnection, TcpStream>;
 
-/// A connection to a helper.
+/// A connection to a helper, for one proof at a time: it refuses a second
+/// question until the first is answered.
 pub struct Remote {
     stream: Mutex<Option<Stream>>,
 }
@@ -225,7 +226,7 @@ impl Remote {
     }
 }
 
-fn ask(s: &mut Stream, basis: Basis, n: usize, share: &Share) -> io::Result<G1> {
+fn send(s: &mut Stream, basis: Basis, n: usize, share: &Share) -> io::Result<()> {
     let mut msg = Vec::with_capacity(6 + share.wire_len());
     msg.push(u8::from(basis == Basis::Lagrange));
     msg.push(u8::from(matches!(share, Share::Masked(_))));
@@ -237,7 +238,10 @@ fn ask(s: &mut Stream, basis: Basis, n: usize, share: &Share) -> io::Result<G1> 
             .for_each(|x| msg.extend_from_slice(x.to_repr().as_ref())),
     }
     s.write_all(&msg)?;
-    s.flush()?;
+    s.flush()
+}
+
+fn receive(s: &mut Stream) -> io::Result<G1> {
     let mut reply = [0u8; 49];
     s.read_exact(&mut reply)?;
     if reply[0] != 1 {
@@ -250,14 +254,29 @@ fn ask(s: &mut Stream, basis: Basis, n: usize, share: &Share) -> io::Result<G1> 
 }
 
 impl Helper for Remote {
-    /// The first failure ends the connection: after it, replies could no
-    /// longer be matched to requests.
     fn commit(&self, basis: Basis, n: usize, share: &Share) -> io::Result<G1> {
-        let mut slot = self.stream.lock().map_err(|_| bad("connection"))?;
-        let mut stream = slot.take().ok_or_else(|| bad("the connection is closed"))?;
-        let point = ask(&mut stream, basis, n, share)?;
-        *slot = Some(stream);
-        Ok(point)
+        self.ask(basis, n, share)()
+    }
+
+    /// The first failure ends the connection, and so does dropping the answer
+    /// unread: after either, replies could not be matched to requests.
+    fn ask<'a>(&'a self, basis: Basis, n: usize, share: &Share) -> Answer<'a> {
+        let sent = || {
+            let mut slot = self
+                .stream
+                .try_lock()
+                .map_err(|_| bad("the connection is busy"))?;
+            let mut stream = slot.take().ok_or_else(|| bad("the connection is closed"))?;
+            send(&mut stream, basis, n, share)?;
+            Ok::<_, io::Error>((slot, stream))
+        };
+        let sent = sent();
+        Box::new(move || {
+            let (mut slot, mut stream) = sent?;
+            let point = receive(&mut stream)?;
+            *slot = Some(stream);
+            Ok(point)
+        })
     }
 }
 

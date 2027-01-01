@@ -155,10 +155,10 @@ impl VeilParams {
                 let shares = [Share::Seed(seed), Share::Masked(mask(scalars, &seed))];
                 report.bytes_up += shares[0].wire_len() + shares[1].wire_len();
                 let start = Instant::now();
-                let answers = both(
-                    || a.commit(basis, n, &shares[0]),
-                    || b.commit(basis, n, &shares[1]),
-                );
+                // Ask both before waiting for either, so they work at once.
+                let x = a.ask(basis, n, &shares[0]);
+                let y = b.ask(basis, n, &shares[1]);
+                let answers = (x(), y());
                 report.waiting += start.elapsed();
                 match answers {
                     (Ok(x), Ok(y)) => {
@@ -205,18 +205,6 @@ impl VeilParams {
             }
         }
     }
-}
-
-/// Runs both at once where there are threads.
-fn both<T: Send>(a: impl FnOnce() -> T + Send, b: impl FnOnce() -> T + Send) -> (T, T) {
-    if cfg!(target_family = "wasm") {
-        return (a(), b());
-    }
-    std::thread::scope(|s| {
-        let a = s.spawn(a);
-        let b = b();
-        (a.join().expect("a helper call does not panic"), b)
-    })
 }
 
 impl fmt::Debug for VeilParams {

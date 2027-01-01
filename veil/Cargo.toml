@@ -53,3 +53,7 @@ required-features = ["net"]
 [[test]]
 name = "network"
 required-features = ["net"]
+
+[[example]]
+name = "end_to_end"
+required-features = ["net"]
