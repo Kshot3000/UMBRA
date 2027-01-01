@@ -1,0 +1,59 @@
+# UMBRA Veil is its own workspace: it builds on Midnight's released prover,
+# and the main workspace stays dependency-free and builds offline.
+[workspace]
+members = ["web"]
+
+[package]
+name = "umbra-veil"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Lets an untrusted GPU help with a Midnight proof without seeing what is being proved"
+
+[features]
+default = ["net"]
+# The helper server and its client, over TLS 1.3 with a hybrid ML-KEM key exchange.
+net = ["dep:rustls", "dep:rcgen"]
+# The helper's CUDA engine. Needs nvcc; see README.md.
+cuda = ["dep:sppark", "dep:blst", "dep:cc"]
+
+[dependencies]
+midnight-proofs = { version = "=0.8.3", default-features = false, features = ["circuit-params", "committed-instances"] }
+midnight-curves = "=0.3.1"
+blake2b_simd = "1"
+ff = "0.13"
+group = "0.13"
+rand = "0.8"
+rand_chacha = "0.3"
+sha2 = "0.10.9"
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"], optional = true }
+rcgen = { version = "0.13", default-features = false, features = ["aws_lc_rs", "pem"], optional = true }
+sppark = { version = "=0.1.16", optional = true }
+blst = { version = "0.3.15", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[dev-dependencies]
+midnight-circuits = "=7.3.1"
+midnight-zk-stdlib = "=2.4.1"
+
+[profile.release]
+opt-level = 3
+
+# Proving is far too slow without optimisation; checks stay on.
+[profile.dev]
+opt-level = 2
+
+[[bin]]
+name = "umbra-helper"
+required-features = ["net"]
+
+[[test]]
+name = "network"
+required-features = ["net"]
+
+[[example]]
+name = "end_to_end"
+required-features = ["net"]

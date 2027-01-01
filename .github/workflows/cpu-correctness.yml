@@ -79,6 +79,33 @@ jobs:
           node --check docs/court/worker.js
           node scripts/test_website.cjs docs
           node scripts/test_court_page.mjs
+          node --check docs/veil/veil.js
+          node --check docs/veil/worker.js
+          node scripts/test_veil_page.mjs
+
+  veil:
+    name: UMBRA Veil, proofs with hostile helpers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip1
+
+      - name: Midnight proofs with helpers that are honest, lie, leave or look
+        working-directory: veil
+        run: cargo test --workspace --locked --release
+
+      - name: The page's source builds and behaves
+        run: |
+          scripts/build_veil_page.sh "$RUNNER_TEMP/umbra_veil.wasm"
+          node scripts/test_veil_page.mjs "$RUNNER_TEMP/umbra_veil.wasm"
 
   court:
     name: UMBRA Court contract and page

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080810">
+  <meta name="description" content="Make a real Midnight proof with two untrusted helpers, see everything they see, and turn them against you.">
+  <meta property="og:title" content="UMBRA Veil: borrow a GPU, keep your secret">
+  <meta property="og:description" content="A real Midnight proof, made with help from machines that only ever see random numbers.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://umbra.kshot.tech/assets/og-card.jpg">
+  <title>UMBRA Veil · Borrow a GPU, keep your secret</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/umbra-mark.svg">
+  <link rel="stylesheet" href="../umbra.css">
+  <link rel="stylesheet" href="veil.css">
+  <script src="veil.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="veil-header shell">
+    <a href="../index.html" class="brand" aria-label="UMBRA home"><img src="../assets/umbra-mark.svg" alt="" width="36" height="36"><span>UMBRA</span></a>
+    <a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/docs/VEIL.md">How it works</a>
+  </header>
+  <main id="main" class="veil shell">
+    <section class="veil-hero">
+      <h1>Borrow a GPU. Keep your secret.</h1>
+      <p class="veil-lede">Every private transaction on Midnight needs a proof, and proofs are slow in a browser. A stranger's graphics card could help, but a remote proof server gets to read what you are proving. These helpers get random numbers.</p>
+    </section>
+
+    <noscript><p class="status">This page needs JavaScript and WebAssembly.</p></noscript>
+
+    <section class="act" aria-labelledby="prove-title">
+      <h2 id="prove-title">Make a real proof</h2>
+      <p>Type a secret. This device publishes its hash and proves, with Midnight's own released prover, that it knows what is behind it. Two helpers do the heavy steps.</p>
+      <form id="prove-form" class="secret">
+        <label>Your secret<input id="secret" type="text" maxlength="60" value="meet me at the east gate" autocomplete="off" spellcheck="false" required></label>
+        <button class="button button-primary" id="prove" type="submit" disabled>Prove it</button>
+      </form>
+      <p class="status" id="prove-status" role="status">Making keys on this device.</p>
+    </section>
+
+    <section class="act" id="act-seen" aria-labelledby="seen-title" hidden>
+      <h2 id="seen-title">What each machine received</h2>
+      <div class="views">
+        <article class="view exposed">
+          <h3>A remote proof server today</h3>
+          <p class="plain" id="plain"></p>
+          <p class="fine">It has to see the secret to do its job. That is why the Midnight docs advise against using one you don't run inside secure hardware.</p>
+        </article>
+        <article class="view">
+          <h3>Helper 1</h3>
+          <ol class="seeds" id="seeds" tabindex="0" aria-label="The seeds helper 1 received"></ol>
+          <p class="fine" id="seeds-note"></p>
+        </article>
+        <article class="view">
+          <h3>Helper 2</h3>
+          <canvas id="noise" width="256" height="160" role="img" aria-label="Noise: the bytes helper 2 received, one pixel each"></canvas>
+          <p class="fine" id="noise-note"></p>
+        </article>
+      </div>
+      <div class="verdict" id="verdict" role="status"></div>
+    </section>
+
+    <section class="act" id="act-turn" aria-labelledby="turn-title" hidden>
+      <h2 id="turn-title">Now turn them against you</h2>
+      <p>Each button makes a new proof of the same secret.</p>
+      <div class="turns">
+        <button class="button button-outline" type="button" data-mode="1">Helper 1 lies once</button>
+        <button class="button button-outline" type="button" data-mode="2">Helper 2 lies once</button>
+        <button class="button button-outline" type="button" data-mode="3">Helper 2 walks out</button>
+        <button class="button button-outline" type="button" data-mode="0">Both behave</button>
+      </div>
+      <p class="status" id="turn-status" role="status"></p>
+    </section>
+
+    <section class="act" aria-labelledby="save-title">
+      <h2 id="save-title">What the help is worth</h2>
+      <p id="save-intro"></p>
+      <label class="slider"><span>Your upload speed: <output id="speed-out" for="speed"></output></span><input id="speed" type="range" min="0" max="100" value="52"></label>
+      <div class="bars" id="bars"></div>
+      <p class="status" id="save-verdict" role="status"></p>
+      <p class="fine" id="save-note"></p>
+    </section>
+
+    <section class="act limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What this does and does not do</h2>
+      <ul>
+        <li><strong>The two helpers must not work together.</strong> Put both halves side by side and the secret numbers are back. A second mode needs only one helper, trusted for nothing, if your device prepares while it is idle.</li>
+        <li><strong>A helper does learn</strong> the size of your circuit, when you prove, and your network address.</li>
+        <li><strong>It removes the heaviest part of the work, not all of it.</strong> That caps the gain at about 2.4 times here, however fast the GPU.</li>
+        <li><strong>On this page the helpers run on your own device,</strong> so you can look inside them. That makes the page slower, not faster. The timings above were measured separately.</li>
+        <li><strong>It is a research prototype.</strong> Nobody outside the project has reviewed it. Do not use it with real funds.</li>
+      </ul>
+      <p><a class="text-link" href="https://github.com/Kshot3000/UMBRA/blob/main/docs/VEIL.md">Read the design and the measurements</a></p>
+    </section>
+  </main>
+</body>
+</html>

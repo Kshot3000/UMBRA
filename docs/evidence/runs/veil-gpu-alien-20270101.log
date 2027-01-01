@@ -1,0 +1,24 @@
+# examples/helper_bench.rs 13 15 17, built with --features cuda, commit e8aec5d, three runs
+# RTX 3090 (card 0 of 2), driver 621.47, nvcc 13.0.88, rustc 1.100.1, i9-11900KF, WSL2 with 6 cores
+# card 0 was shared with the desktop and a model server: 6,970 MiB used before the runs
+=== run 1
+{"k":13,"engine":"cpu","median_ms":22.799}
+{"k":13,"engine":"cuda","median_ms":6.771,"matches_cpu":true}
+{"k":15,"engine":"cpu","median_ms":70.680}
+{"k":15,"engine":"cuda","median_ms":9.874,"matches_cpu":true}
+{"k":17,"engine":"cpu","median_ms":346.742}
+{"k":17,"engine":"cuda","median_ms":17.600,"matches_cpu":true}
+=== run 2
+{"k":13,"engine":"cpu","median_ms":25.816}
+{"k":13,"engine":"cuda","median_ms":5.560,"matches_cpu":true}
+{"k":15,"engine":"cpu","median_ms":92.095}
+{"k":15,"engine":"cuda","median_ms":6.873,"matches_cpu":true}
+{"k":17,"engine":"cpu","median_ms":265.455}
+{"k":17,"engine":"cuda","median_ms":15.338,"matches_cpu":true}
+=== run 3
+{"k":13,"engine":"cpu","median_ms":25.815}
+{"k":13,"engine":"cuda","median_ms":14.370,"matches_cpu":true}
+{"k":15,"engine":"cpu","median_ms":90.535}
+{"k":15,"engine":"cuda","median_ms":9.321,"matches_cpu":true}
+{"k":17,"engine":"cpu","median_ms":340.923}
+{"k":17,"engine":"cuda","median_ms":15.484,"matches_cpu":true}
