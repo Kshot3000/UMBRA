@@ -64,6 +64,11 @@ holds both halves. So the connections are TLS 1.3 and accept only the hybrid
 X25519MLKEM768 key exchange. A helper is known by its certificate's
 fingerprint.
 
+**Browsers connect too,** over WebTransport on the same port number. It lets a
+page name a certificate by fingerprint, so a helper at home needs no domain
+name. The prover waits for answers with JavaScript Promise Integration. Both
+are recent: we have tested Chrome and Chromium on Linux only.
+
 ## Why a helper learns nothing
 
 *First helper.* It gets seeds drawn independently of the secret.
@@ -105,6 +110,7 @@ median of 3):
 |---|---:|---:|---:|---:|
 | WebAssembly | 50 Mbit/s | 10.4 s | 5.7 s | 1.8 times as fast |
 | WebAssembly | 20 Mbit/s | 11.9 s | 6.8 s | 1.8 times as fast |
+| WebAssembly in Chromium, on a busier PC | 50 Mbit/s | 11.0 s | 6.7 s | 1.7 times as fast |
 | Native | 50 Mbit/s | 0.98 s | 1.87 s | 1.9 times slower |
 
 So this is for provers that run as WebAssembly. Native code on the same PC is ten
@@ -139,8 +145,14 @@ has not been measured.
   that they don't. The one-helper mode is the answer where that is not good enough.
 - **A helper learns** the circuit's size, the number of heavy steps, the time
   and the prover's network address. The number and sizes of the steps can identify the contract.
-- **No browser transport.** The network client is native. The page runs its
-  helpers inside itself. A wallet would need WebSockets or WebTransport. **Gap.**
+- **The demo page still runs its helpers inside itself.** Proving with remote
+  helpers works in a test page (`veil/browser/`), and only where the browser has
+  WebTransport and JavaScript Promise Integration. No phone has been
+  tested. **Gap.**
+- **A helper must be reachable.** One behind a home router needs an open port,
+  and nothing here helps with that. **Gap.** Its certificate lasts 13 days,
+  because browsers allow at most 14. After that it needs a restart and has a new
+  fingerprint.
 - **No payment, discovery or limits per user.** Nothing yet pays a helper or
   finds one. **Gap.**
 - **One circuit measured at two sizes,** a SHA-256 preimage. No wallet or
@@ -170,6 +182,12 @@ cargo run --release --features cuda --example helper_bench -- 13 15 17   # needs
 # A whole proof over a slow link: 50 Mbit/s up, 40 ms round trips, 3 pairs of proofs
 cargo build --release --examples --bins
 target/release/examples/end_to_end target/release/umbra-helper 50 40 target/release/examples/remote_prover 13 24 3
+
+# The same in a real browser. Needs Playwright
+CC_wasm32_wasip1=clang CFLAGS_wasm32_wasip1=--target=wasm32 \
+  cargo build --release --no-default-features --target wasm32-wasip1 --example browser_prover
+node ../scripts/test_veil_browser.mjs target/release/umbra-helper target/release/examples/test_points \
+  target/wasm32-wasip1/release/examples/browser_prover.wasm 50 40 3
 
 # Lend this machine (add --features cuda for an NVIDIA card)
 cargo run --release --bin umbra-helper -- 0.0.0.0:7300 points.srs

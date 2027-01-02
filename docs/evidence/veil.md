@@ -9,6 +9,7 @@ limits are in [`../VEIL.md`](../VEIL.md).
 | The same, native on 4 threads, two sizes | the same VM | `cargo run --release --example measure -- 13 24`, and `-- 15 700` | [`runs/veil-native-20270101.log`](runs/veil-native-20270101.log) |
 | A helper's answer on an RTX 3090 and a CPU, and whether they agree | alien, one of 2× RTX 3090 | `cargo run --release --features cuda --example helper_bench -- 13 15 17`, three times | [`runs/veil-gpu-alien-20270101.log`](runs/veil-gpu-alien-20270101.log) |
 | Whole proofs over a simulated home connection, WebAssembly and native | alien, one helper on each of 2× RTX 3090, Node 20 | `end_to_end <umbra-helper> 50 40 node ../scripts/run_wasi.mjs <remote_prover.wasm> 13 24 3`, again at 20 Mbit/s, and with the native `remote_prover` | [`runs/veil-end-to-end-alien-20270101.log`](runs/veil-end-to-end-alien-20270101.log) |
+| Whole proofs in a real browser with remote helpers, and a wrong certificate, liars and a dying helper | alien, one helper on each of 2× RTX 3090, Chromium 153 | `scripts/test_veil_browser.mjs`, as in `VEIL.md` | [`runs/veil-browser-alien-20270101.log`](runs/veil-browser-alien-20270101.log), and CI with Chrome and CPU helpers |
 | Honest, lying, leaving and snooping helpers, and two helpers over TLS | both | `cargo test --release` | CI |
 
 Notes:
@@ -18,8 +19,11 @@ Notes:
   `total_s` in the end-to-end log includes all of it.
 - In the end-to-end runs the prover, both helpers and the simulated connection
   shared one PC. The link limits and delays real TLS traffic between processes.
-  **No proof has been timed across a real network, or in a browser (Gap).** One
+  **No proof has been timed across a real network (Gap).** One
   helped run at 20 Mbit/s took 8.7 s against 6.7 and 6.8 s for the others.
+- The browser runs at 20 Mbit/s are in the log and are not used: proofs made
+  alone, which do not touch the link, took 14 to 40 s because other programs
+  kept the processor busy. The 50 Mbit/s run was disturbed too, in its first pair.
 - The page's slider calculates other speeds from the 50 Mbit/s run. For
   20 Mbit/s it gives 2.10 s of waiting, and the run measured 2.06 s.
 - The circuit is a SHA-256 preimage built with Midnight's standard library:

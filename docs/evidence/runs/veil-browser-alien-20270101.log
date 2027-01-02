@@ -1,0 +1,26 @@
+# Alien: i9-11900KF, 2x RTX 3090, WSL2, Chromium 153.0.8010.12 headless, commit a6cd371, one helper per card
+# scripts/test_veil_browser.mjs, 3 pairs each. Other programs were using the processor and both cards.
+# --- 50 Mbit/s up, 40 ms round trip. Cards before: 33 % and 100 % busy
+{"helped":false,"total_s":14.695,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":9.6,"waiting_s":1.548,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":11.026,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":6.661,"waiting_s":1.691,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":10.818,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":6.571,"waiting_s":1.647,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+# a helper died: 12 steps done alone, proof accepted, 20.02 s. PASS
+# --- NOT USED for speed, the processor was busy: 20 Mbit/s up. Cards before: 91 % and 96 % busy
+{"helped":false,"total_s":21.062,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":17.321,"waiting_s":3.028,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":39.971,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":10.998,"waiting_s":2.214,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":17.559,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":7.152,"waiting_s":2.068,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+# a helper died: 11 steps done alone, proof accepted, 23.157 s. PASS
+# --- NOT USED for speed, the processor was 83 % busy: 20 Mbit/s up, repeated. Cards before: 94 % and 100 % busy
+{"helped":false,"total_s":14.06,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":10.517,"waiting_s":2.184,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":18.687,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":10.922,"waiting_s":2.16,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+{"helped":false,"total_s":25.353,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":9.542,"waiting_s":2.151,"handed_out":12,"fallbacks":0,"upload_bytes":3146112,"accepted":true,"caught":[]}
+# a helper died: 11 steps done alone, proof accepted, 39.625 s. PASS
