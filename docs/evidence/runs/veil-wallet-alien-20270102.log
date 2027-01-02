@@ -1,0 +1,24 @@
+# Alien: i9-11900KF, 2x RTX 3090, WSL2, Chromium 153.0.8010.12 headless, one helper per card
+# scripts/test_veil_browser.mjs ... 50 40 3 spend: Midnight's circuit for spending a private coin, 32,768 rows
+
+# --- Commit 9124d5d, 10:41:08 to 10:58:07, exit 0
+# Processor 90 to 100 % busy with other programs throughout. Cards before: 86 % and 0 % busy, after: 71 % and 0 %
+helper 1: listening on 127.0.0.1:40347 (CUDA, k = 15)
+helper 2: listening on 127.0.0.1:42327 (CUDA, k = 15)
+Chromium 153.0.8010.12
+upload 50 Mbit/s shared by both helpers, round trip 40 ms
+{"helped":false,"total_s":131.018,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":69.519,"waiting_s":5.274,"handed_out":14,"fallbacks":0,"upload_bytes":14680512,"accepted":true,"caught":[]}
+{"helped":false,"total_s":132.951,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":72.684,"waiting_s":8.082,"handed_out":14,"fallbacks":0,"upload_bytes":14680512,"accepted":true,"caught":[]}
+{"helped":false,"total_s":122.736,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":63.55,"waiting_s":4.255,"handed_out":14,"fallbacks":0,"upload_bytes":14680512,"accepted":true,"caught":[]}
+PASS
+
+# --- Not used: commit 5f3d683, the evening before, 21:28:56 to 21:35:57, exit 1 because steps fell back
+# Processor 41 to 49 % busy before, 77 to 95 % after
+{"helped":false,"total_s":65.192,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":40.946,"waiting_s":4.088,"handed_out":14,"fallbacks":0,"upload_bytes":14680512,"accepted":true,"caught":[]}
+{"helped":false,"total_s":75.004,"waiting_s":0,"handed_out":0,"fallbacks":0,"upload_bytes":0,"accepted":true,"caught":[]}
+{"helped":true,"total_s":68.922,"waiting_s":6.255,"handed_out":10,"fallbacks":4,"upload_bytes":14680512,"accepted":true,"caught":[]}
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: actual: [ true, 4 ], expected: [ true, 0 ]

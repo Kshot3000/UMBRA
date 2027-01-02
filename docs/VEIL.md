@@ -95,7 +95,7 @@ This is an argument, not a machine-checked proof (**Gap**).
 
 ## Numbers
 
-All from 2027-01-01. Logs and commands: [`evidence/veil.md`](evidence/veil.md).
+From 2027-01-01, and the wallet circuit from 2027-01-02. Logs and commands: [`evidence/veil.md`](evidence/veil.md).
 
 **The prover's own work** (**Measured**, a SHA-256 preimage circuit, median of 3):
 
@@ -115,6 +115,21 @@ median of 3):
 | WebAssembly | 20 Mbit/s | 11.9 s | 6.8 s | 1.8 times as fast |
 | WebAssembly in Chromium, on a busier PC | 50 Mbit/s | 11.0 s | 6.7 s | 1.7 times as fast |
 | Native | 50 Mbit/s | 0.98 s | 1.87 s | 1.9 times slower |
+
+**Spending a private coin** (**Measured**, Midnight's own circuit from
+`midnight-zswap` 9.0.1, 32,768 rows, in Chromium, two RTX 3090s, 50 Mbit/s up,
+40 ms round trips, median of 3):
+
+| | Alone | With help | |
+|---|---:|---:|---:|
+| One thread, on a PC whose processor was 90 to 100 % busy | 131.0 s | 69.5 s | 1.9 times as fast |
+
+Read the ratio, not the seconds. On the same PC with less else running, one
+proof alone took 65 s, and one with help 41 s, 1.6 times as fast. A quiet PC has
+not been measured (**Gap**). The coin is made up, the public points are test ones, and the circuit is
+compiled for the 0.8 prover, while the live network's keys are for the older 0.7.
+The time covers the proof, not preparing its inputs. Midnight has also shown a
+prover that uses several threads in a browser. Against that one, help would save less.
 
 So this is for provers that run as WebAssembly. Native code on the same PC is ten
 times faster to begin with, and then the connection costs more than the help
@@ -158,8 +173,8 @@ has not been measured.
   fingerprint.
 - **No payment, discovery or limits per user.** Nothing yet pays a helper or
   finds one. **Gap.**
-- **One circuit measured at two sizes,** a SHA-256 preimage. No wallet or
-  ZSwap circuit has been measured. **Gap.**
+- **Two circuits measured,** a SHA-256 preimage and Midnight's coin spend, the
+  latter only on a busy PC. No whole wallet transaction has been. **Gap.**
 - **Not post-quantum as a whole.** Masks and links are meant to hold. Midnight's
   proofs rest on a pairing curve, which a quantum computer would break.
 - **Side channels** on the prover's device are those of the released prover,
