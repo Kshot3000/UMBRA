@@ -70,32 +70,31 @@ impl Relation for Preimage {
     }
 }
 
-pub struct Setup {
+pub struct Setup<R: Relation = Preimage> {
     pub k: u32,
-    pub relation: Preimage,
+    pub relation: R,
     pub srs: Arc<Srs>,
     pub stock_vk: MidnightVK,
-    pub stock_pk: MidnightPK<Preimage>,
+    pub stock_pk: MidnightPK<R>,
     pub keys: Keys,
     pub plan: Plan,
 }
 
-impl Setup {
-    /// Points made here, for tests only: whoever makes them can forge proofs.
-    pub fn new(k: u32, message_len: usize) -> Self {
-        Self::with_points(Arc::new(Srs::unsafe_setup(k, OsRng)), message_len)
-    }
-
-    pub fn with_points(srs: Arc<Srs>, message_len: usize) -> Self {
+impl<R> Setup<R>
+where
+    R: Relation,
+    R::Instance: Clone,
+    R::Witness: Clone,
+    Error: From<R::Error>,
+{
+    /// Makes the keys, and the plan from a sample that is not the secret.
+    pub fn of(relation: R, srs: Arc<Srs>, sample: (R::Instance, R::Witness)) -> Self {
         let k = srs.max_k();
-        let relation = Preimage(message_len);
         let stock_vk = midnight_zk_stdlib::setup_vk(&srs, &relation);
         let stock_pk = midnight_zk_stdlib::setup_pk(&relation, &stock_vk);
-        let keys = Keys::adopt::<MidnightCircuit<Preimage>>(
-            stock_pk.pk(),
-            (relation.used_chips(), k as u8),
-        )
-        .unwrap();
+        let keys =
+            Keys::adopt::<MidnightCircuit<R>>(stock_pk.pk(), (relation.used_chips(), k as u8))
+                .unwrap();
         let mut s = Setup {
             k,
             relation,
@@ -105,30 +104,24 @@ impl Setup {
             keys,
             plan: Plan::default(),
         };
-        let sample = vec![0xa5; message_len];
         s.plan = s
-            .with_public(&sample, |circuit, public| {
+            .with_public(sample, |circuit, public| {
                 prove::plan(&s.srs, &s.keys, circuit, public, OsRng)
             })
             .unwrap();
         s
     }
 
-    pub fn hash(&self, message: &[u8]) -> [u8; 32] {
-        Sha256::digest(message).into()
-    }
-
     fn with_public<T>(
         &self,
-        message: &[u8],
-        f: impl FnOnce(MidnightCircuit<Preimage>, &Public) -> T,
+        (instance, witness): (R::Instance, R::Witness),
+        f: impl FnOnce(MidnightCircuit<R>, &Public) -> T,
     ) -> T {
-        let hash = self.hash(message);
-        let values = Preimage::format_instance(&hash).unwrap();
+        let values = R::format_instance(&instance).map_err(Error::from).unwrap();
         let circuit = MidnightCircuit::new(
             &self.relation,
-            Value::known(hash),
-            Value::known(message.to_vec()),
+            Value::known(instance),
+            Value::known(witness),
             Some(self.k),
         );
         f(
@@ -140,8 +133,12 @@ impl Setup {
         )
     }
 
-    pub fn prove(&self, message: &[u8], help: Help) -> Result<(Vec<u8>, Report), prove::Error> {
-        self.with_public(message, |circuit, public| {
+    pub fn prove_that(
+        &self,
+        statement: (R::Instance, R::Witness),
+        help: Help,
+    ) -> Result<(Vec<u8>, Report), prove::Error> {
+        self.with_public(statement, |circuit, public| {
             prove::prove(
                 &self.srs, &self.keys, circuit, public, &self.plan, help, OsRng,
             )
@@ -149,14 +146,102 @@ impl Setup {
     }
 
     /// Midnight's own verification, through its standard library.
-    pub fn stock_accepts(&self, message: &[u8], proof: &[u8]) -> bool {
-        midnight_zk_stdlib::verify::<Preimage, blake2b_simd::State>(
+    pub fn accepts(&self, instance: &R::Instance, proof: &[u8]) -> bool {
+        midnight_zk_stdlib::verify::<R, blake2b_simd::State>(
             &self.srs.verifier_params(),
             &self.stock_vk,
-            &self.hash(message),
+            instance,
             None,
             proof,
         )
         .is_ok()
+    }
+}
+
+fn hash(message: &[u8]) -> [u8; 32] {
+    Sha256::digest(message).into()
+}
+
+impl Setup {
+    /// Points made here, for tests only: whoever makes them can forge proofs.
+    pub fn new(k: u32, message_len: usize) -> Self {
+        Self::with_points(Arc::new(Srs::unsafe_setup(k, OsRng)), message_len)
+    }
+
+    pub fn with_points(srs: Arc<Srs>, message_len: usize) -> Self {
+        let sample = vec![0xa5; message_len];
+        Self::of(Preimage(message_len), srs, (hash(&sample), sample))
+    }
+
+    pub fn prove(&self, message: &[u8], help: Help) -> Result<(Vec<u8>, Report), prove::Error> {
+        self.prove_that((hash(message), message.to_vec()), help)
+    }
+
+    pub fn stock_accepts(&self, message: &[u8], proof: &[u8]) -> bool {
+        self.accepts(&hash(message), proof)
+    }
+}
+
+/// A proof to time, over and over. It says whether Midnight accepts it.
+pub type Job = Box<dyn Fn(Help) -> Result<(bool, Report), prove::Error>>;
+
+/// The SHA-256 circuit with a message of this length.
+pub fn hash_job(srs: Arc<Srs>, message_len: usize) -> Job {
+    let s = Setup::with_points(srs, message_len);
+    let message = vec![7; message_len];
+    Box::new(move |help| {
+        let (proof, report) = s.prove(&message, help)?;
+        Ok((s.stock_accepts(&message, &proof), report))
+    })
+}
+
+/// Midnight's own circuit for spending a private coin. Built in `wallet/`.
+#[cfg(feature = "wallet")]
+pub mod wallet {
+    use ff::PrimeField;
+    use midnight_zkir::{IrSource, Preprocessed};
+
+    use super::*;
+
+    pub const K: u32 = 15;
+    type Statement = (Vec<Fq>, Preprocessed);
+
+    fn numbers(rest: &mut &[u8]) -> Vec<Fq> {
+        let (len, tail) = rest.split_at(4);
+        let (body, tail) = tail.split_at(32 * u32::from_le_bytes(len.try_into().unwrap()) as usize);
+        *rest = tail;
+        body.chunks(32).map(number).collect()
+    }
+
+    fn number(bytes: &[u8]) -> Fq {
+        Fq::from_repr(bytes.try_into().unwrap()).unwrap()
+    }
+
+    fn statement(mut file: &[u8]) -> Statement {
+        let (memory, pis) = (numbers(&mut file), numbers(&mut file));
+        let witness = Preprocessed {
+            memory,
+            pis: pis.clone(),
+            pi_skips: vec![],
+            binding_input: number(file),
+            comm_comm: None,
+        };
+        (pis, witness)
+    }
+
+    pub fn setup(srs: Arc<Srs>) -> (Setup<IrSource>, Statement) {
+        let code = include_bytes!("../../wallet/testdata/spend.bzkir");
+        let circuit = IrSource::load_from_tagged(std::io::Cursor::new(code)).unwrap();
+        let sample = statement(include_bytes!("../../wallet/testdata/spend-sample.bin"));
+        let spend = statement(include_bytes!("../../wallet/testdata/spend.bin"));
+        (Setup::of(circuit, srs, sample), spend)
+    }
+
+    pub fn spend_job(srs: Arc<Srs>) -> Job {
+        let (s, spend) = setup(srs);
+        Box::new(move |help| {
+            let (proof, report) = s.prove_that(spend.clone(), help)?;
+            Ok((s.accepts(&spend.0, &proof), report))
+        })
     }
 }

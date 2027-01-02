@@ -3,7 +3,10 @@
 // liars and a helper that dies; then it times proofs.
 //
 //     node scripts/test_veil_browser.mjs <folder with umbra-helper> <test_points> \
-//         <browser_prover.wasm> <upload Mbit/s> <round trip ms> <pairs of proofs>
+//         <browser_prover.wasm> <upload Mbit/s> <round trip ms> <pairs of proofs> [spend]
+//
+// With `spend` the circuit is Midnight's own for spending a private coin. The
+// prover is then the one built in veil/wallet, and only the timing is done.
 //
 // Needs Playwright with Chromium, or VEIL_BROWSER=chrome for an installed Chrome. Each helper gets the graphics card with its
 // own number.
@@ -18,10 +21,10 @@ import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 
 const {chromium} = createRequire(import.meta.url)('playwright');
-const [helper, makePoints, wasm, mbit, rtt, pairs] = process.argv.slice(2);
+const [helper, makePoints, wasm, mbit, rtt, pairs, circuit] = process.argv.slice(2);
 const folder = mkdtempSync(join(tmpdir(), 'umbra-veil-'));
 const points = join(folder, 'points.srs');
-execFileSync(makePoints, ['13', points]);
+execFileSync(makePoints, [circuit === 'spend' ? '15' : '13', points]);
 
 const running = [];
 async function start(card) {
@@ -93,18 +96,20 @@ try {
   });
   const ask = (step, input = {}) => tab.evaluate(([s, i]) => window.ask(s, i), [step, input]);
   console.error(`Chromium ${browser.version()}`);
-  assert.deepEqual(await ask('setup'), {});
+  assert.deepEqual(await ask('setup', {circuit: circuit === 'spend' ? 1 : 0}), {});
 
   const direct = helpers.map((h) => ({address: `127.0.0.1:${h.port}`, fingerprint: h.fingerprint}));
-  const swapped = [direct[0], {...direct[1], fingerprint: direct[0].fingerprint}];
-  assert.ok((await ask('prove', {to: swapped})).error, 'a wrong certificate is refused');
-  const steps = (await ask('prove', {to: direct})).handed_out;
-  assert(steps > 0);
-  for (const lie of [0, 1]) {
-    const {accepted, caught} = await ask('prove', {to: direct, lie});
-    assert.deepEqual([accepted, caught], [false, [lie]]);
+  if (circuit !== 'spend') {
+    const swapped = [direct[0], {...direct[1], fingerprint: direct[0].fingerprint}];
+    assert.ok((await ask('prove', {to: swapped})).error, 'a wrong certificate is refused');
+    const steps = (await ask('prove', {to: direct})).handed_out;
+    assert(steps > 0);
+    for (const lie of [0, 1]) {
+      const {accepted, caught} = await ask('prove', {to: direct, lie});
+      assert.deepEqual([accepted, caught], [false, [lie]]);
+    }
+    console.error('a wrong certificate is refused, and both liars are caught');
   }
-  console.error('a wrong certificate is refused, and both liars are caught');
 
   const slow = [];
   for (const [i, h] of helpers.entries()) slow.push({...direct[i], address: `127.0.0.1:${await slowLink(h.port)}`});
@@ -117,12 +122,14 @@ try {
     }
   }
 
-  const unfinished = ask('prove', {to: slow});
-  await new Promise((done) => setTimeout(done, 1500));
-  helpers[1].child.kill();
-  const r = await unfinished;
-  assert(r.accepted && r.fallbacks > 0, `a helper died: ${JSON.stringify(r)}`);
-  console.error(`a helper died: ${r.fallbacks} steps done alone, proof accepted, ${r.total_s} s`);
+  if (circuit !== 'spend') {
+    const unfinished = ask('prove', {to: slow});
+    await new Promise((done) => setTimeout(done, 1500));
+    helpers[1].child.kill();
+    const r = await unfinished;
+    assert(r.accepted && r.fallbacks > 0, `a helper died: ${JSON.stringify(r)}`);
+    console.error(`a helper died: ${r.fallbacks} steps done alone, proof accepted, ${r.total_s} s`);
+  }
 } finally {
   await browser?.close();
   server.close();

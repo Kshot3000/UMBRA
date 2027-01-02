@@ -107,6 +107,10 @@ jobs:
           scripts/build_veil_page.sh "$RUNNER_TEMP/umbra_veil.wasm"
           node scripts/test_veil_page.mjs "$RUNNER_TEMP/umbra_veil.wasm"
 
+      - name: Midnight's circuit for spending a private coin, with helpers
+        working-directory: veil/wallet
+        run: cargo run --release --locked --example measure -- spend
+
       - name: Chrome proves with two helper processes over WebTransport
         env:
           VEIL_BROWSER: chrome
