@@ -36,3 +36,11 @@ Notes:
   compiler and made working alone look nearly twice as slow. Node's own WASI
   layer also crashed in a longer run, so the log comes from a small substitute
   for it, like the one in `docs/veil/worker.js`.
+- A first try at timing Midnight's spend circuit on alien (2027-01-02, commit
+  `5f3d683`, 50 Mbit/s) is not used. The processor was busy throughout, and in
+  the second of three pairs 4 of 14 steps fell back to the browser, which ends
+  the test. Its proofs took 65.2 and 75.0 s alone, 40.9 s with help and 68.9 s
+  with the fallbacks. All four were accepted. Helpers then hung up on a prover
+  that was silent for 20 s, which a busy or slow device can be between two
+  steps. That is the likely cause, not a proven one. Helpers now wait 5 minutes
+  there, and the browser test holds the prover up for 35 s to check it.

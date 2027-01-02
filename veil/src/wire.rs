@@ -5,7 +5,10 @@
 //! `basis (1) | kind (1) | n (4, LE) | 32 or 32·n bytes`, and a reply is
 //! `status (1) | compressed point (48)`.
 
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    time::Duration,
+};
 
 use ff::PrimeField;
 use group::GroupEncoding;
@@ -17,6 +20,18 @@ use crate::{
     share::{Basis, Share},
     Fq, Srs, G1,
 };
+
+/// No bytes for this long, when some are due, means the other side is gone.
+pub const TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a prover may compute between two requests. A phone can be much
+/// slower than the machine it asks.
+pub const THINKING: Duration = Duration::from_secs(300);
+
+/// A connection as a helper sees it.
+pub trait Line: Read + Write {
+    /// From now on, a read fails after `limit` without a byte.
+    fn wait_at_most(&mut self, limit: Duration) -> io::Result<()>;
+}
 
 /// Bytes in a reply.
 pub const REPLY: usize = 49;
@@ -61,12 +76,7 @@ pub fn answer(reply: &[u8; REPLY]) -> io::Result<G1> {
 
 /// Answers one prover over the public points `srs` until it leaves or sends
 /// something that is not a request.
-pub fn serve(
-    mut s: impl Read + Write,
-    srs: [u8; 32],
-    max_n: usize,
-    engine: &dyn Engine,
-) -> io::Result<()> {
+pub fn serve(mut s: impl Line, srs: [u8; 32], max_n: usize, engine: &dyn Engine) -> io::Result<()> {
     let mut wanted = [0u8; 32];
     s.read_exact(&mut wanted)?;
     s.write_all(&[u8::from(wanted == srs)])?;
@@ -76,7 +86,10 @@ pub fn serve(
     }
     loop {
         let mut head = [0u8; 6];
-        s.read_exact(&mut head)?;
+        s.wait_at_most(THINKING)?;
+        s.read_exact(&mut head[..1])?;
+        s.wait_at_most(TIMEOUT)?;
+        s.read_exact(&mut head[1..])?;
         let basis = match head[0] {
             0 => Basis::Monomial,
             1 => Basis::Lagrange,
