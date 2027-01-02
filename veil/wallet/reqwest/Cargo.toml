@@ -1,0 +1,16 @@
+[package]
+name = "reqwest"
+version = "0.13.6"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Stands in for the HTTP client of the same name, and refuses every request"
+
+[features]
+rustls = []
+stream = []
+
+[dependencies]
+bytes = "1"
+futures-core = "0.3"
+url = "2"

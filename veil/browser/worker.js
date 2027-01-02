@@ -42,7 +42,8 @@ let helpers;
 let points;
 
 const steps = {
-  async setup() {
+  /** `circuit` is 0 or 1, as in browser_prover.rs. */
+  async setup({circuit}) {
     if (missing()) throw new Error(`this browser has no ${missing()}`);
     helpers = new Helpers(memory);
     const get = async (file) => (await fetch(file)).arrayBuffer();
@@ -52,7 +53,7 @@ const steps = {
     prover._initialize?.();
     const at = prover.input_at(srs.byteLength);
     bytes(at, srs.byteLength).set(new Uint8Array(srs));
-    const id = prover.setup();
+    const id = prover.setup(circuit);
     points = bytes(id, 32).slice();
     return {};
   },

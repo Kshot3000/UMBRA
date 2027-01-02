@@ -1,0 +1,50 @@
+# Midnight's own circuit for spending a private coin, proved with help. A
+# workspace of its own: Midnight's crates for it are large, and need a stand-in
+# to build for WebAssembly.
+[workspace]
+
+[package]
+name = "umbra-veil-wallet"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Times helpers on Midnight's circuit for spending a private coin"
+
+[lib]
+path = "lib.rs"
+
+[features]
+default = ["wallet"]
+wallet = []
+
+[dependencies]
+umbra-veil = { path = "..", default-features = false }
+midnight-zkir = "=2.2.0"
+midnight-circuits = "=7.3.1"
+midnight-curves = "=0.3.1"
+midnight-proofs = { version = "=0.8.3", default-features = false, features = ["circuit-params", "committed-instances"] }
+midnight-zk-stdlib = "=2.4.1"
+blake2b_simd = "1"
+ff = "0.13"
+group = "0.13"
+rand = "0.8"
+sha2 = "0.10.9"
+
+# midnight-base-crypto links an HTTP client, to download keys. It does not
+# compile for WebAssembly outside a JavaScript toolchain, and nothing here
+# downloads anything.
+[patch.crates-io]
+reqwest = { path = "reqwest" }
+
+[profile.release]
+opt-level = 3
+
+[[example]]
+name = "measure"
+path = "../examples/measure.rs"
+
+[[example]]
+name = "browser_prover"
+path = "../examples/browser_prover.rs"
+crate-type = ["cdylib"]

@@ -33,13 +33,31 @@ assert.equal(Math.max(...experiments.dual.rows.map(r=>r.rate)),2.955);
 assert.equal(experiments.dual.rows[5].rate,2.499);
 assert.equal(experiments.dual.rows[4].eff,88.7);
 assert.equal(experimentCsv('dual').trim().split('\n').length,8);
-const html = fs.readFileSync(path.join(root,'index.html'),'utf8');
-const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
-assert.equal(ids.length,new Set(ids).size,'duplicate ID');
-const refs = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
-for(const ref of refs){if(ref.startsWith('#')) assert(ids.includes(ref.slice(1)),`Unresolved anchor ${ref}`); else if(!ref.startsWith('https://')) assert(fs.existsSync(path.join(root,ref)),`Missing asset ${ref}`);}
-const css = fs.readFileSync(path.join(root,'umbra.css'),'utf8');
-for(const m of css.matchAll(/url\(['"]?([^'"\)]+)['"]?\)/g)) assert(fs.existsSync(path.join(root,m[1])),`Missing CSS asset ${m[1]}`);
-assert.match(html,/cleartext teaching simulation/);assert.match(html,/id="evaluate-auction" disabled/);
-assert(!/name="bid"/.test(html),'Form must never submit bid values through a default GET');
-console.log(`PASS: ${ids.length} unique IDs, ${refs.length} anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission.`);
+// index.html is the 3D home page, lab.html holds the details.
+let idCount = 0, refCount = 0;
+const pages = {};
+for (const page of ['index.html', 'lab.html']) {
+  const html = pages[page] = fs.readFileSync(path.join(root, page), 'utf8');
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(ids.length, new Set(ids).size, `duplicate ID in ${page}`);
+  const refs = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map(m=>m[1]);
+  idCount += ids.length; refCount += refs.length;
+  for (const ref of refs) {
+    if (ref.startsWith('https://')) continue;
+    const [file, anchor] = ref.split('#');
+    const target = path.join(root, file || page);
+    assert(fs.existsSync(target), `Missing asset ${ref} in ${page}`);
+    if (anchor) assert(fs.readFileSync(target, 'utf8').includes(`id="${anchor}"`), `Unresolved anchor ${ref} in ${page}`);
+  }
+}
+for (const sheet of ['umbra.css', 'home/home.css']) {
+  const css = fs.readFileSync(path.join(root, sheet), 'utf8');
+  for (const m of css.matchAll(/url\(['"]?([^'"\)]+)['"]?\)/g)) assert(fs.existsSync(path.join(root, path.dirname(sheet), m[1])), `Missing CSS asset ${m[1]}`);
+}
+// Old links to sections of the one-page site must still have somewhere to go.
+const moved = fs.readFileSync(path.join(root, 'home/home.js'), 'utf8').match(/const old = \[([^\]]+)\]/)[1];
+for (const [, id] of moved.matchAll(/'([^']+)'/g)) assert(pages['lab.html'].includes(`id="${id}"`), `Old section ${id} is not in lab.html`);
+assert.match(pages['index.html'], /Research prototype/); assert.match(pages['index.html'], /not an official Midnight product/);
+assert.match(pages['lab.html'],/cleartext teaching simulation/);assert.match(pages['lab.html'],/id="evaluate-auction" disabled/);
+assert(!/name="bid"/.test(pages['lab.html']),'Form must never submit bid values through a default GET');
+console.log(`PASS: ${idCount} unique IDs, ${refCount} anchor/asset references, all local assets, auction cases, benchmark math, CSV exports, no default bid submission.`);
