@@ -1,6 +1,14 @@
 # UMBRA project website
 
-The website is a buildless static experience in `docs/index.html`. It is separate from the Rust/CUDA workspace and has no external JavaScript packages, remote fonts, tracking, or service credentials.
+The website is a buildless static site in `docs/`:
+
+- `docs/index.html` with `docs/home/` is the home page. One WebGL 2 scene fills the screen, and its points of light take a new shape for each project as the visitor scrolls. `scene.js` draws it, `home.js` ties it to scrolling and the pointer. It lowers its own detail when frames come slowly, holds still when the visitor asks for reduced motion, and shows the eclipse picture where WebGL 2 is missing. Links to sections of the old one-page site go on to the lab.
+- `docs/lab.html` has the architecture, every benchmark, the roadmap and the limits.
+- `docs/veil/` and `docs/court/` are the two demos.
+
+The headings use Archivo (SIL Open Font License, `docs/home/archivo-OFL.txt`), served from the site itself.
+
+It is separate from the Rust/CUDA workspace and has no external JavaScript packages, remote fonts, tracking, or service credentials.
 
 ## Preview locally
 
@@ -21,6 +29,8 @@ The static site is prepared for GitHub Pages using the repository's `/docs` dire
 ```sh
 node --check docs/lab-data.js
 node --check docs/umbra.js
+node --check docs/home/scene.js
+node --check docs/home/home.js
 node scripts/test_website.cjs docs
 ```
 

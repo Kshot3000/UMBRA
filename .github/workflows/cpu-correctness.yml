@@ -75,6 +75,8 @@ jobs:
           node --version
           node --check docs/lab-data.js
           node --check docs/umbra.js
+          node --check docs/home/scene.js
+          node --check docs/home/home.js
           node --check docs/court/court.js
           node --check docs/court/worker.js
           node scripts/test_website.cjs docs

@@ -1,0 +1,57 @@
+@font-face{font-family:Archivo;src:url('archivo.woff2') format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{color-scheme:dark;--ink:#f4f0ff;--soft:#c9c2dc;--violet:#bea4ff;--black:#030207}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;background:var(--black)}
+body{margin:0;color:var(--ink);font:400 17px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+p{margin:0}
+a{color:inherit}
+a:focus-visible{outline:2px solid var(--violet);outline-offset:5px;border-radius:4px}
+.skip{position:fixed;z-index:9;left:12px;top:-60px;background:var(--ink);color:#100b1c;padding:12px 18px;border-radius:4px}
+.skip:focus{top:12px}
+/* Shown where there is no WebGL: the same eclipse as a still picture. */
+#scene{position:fixed;inset:0;width:100vw;height:100lvh;z-index:-1;background:#030207 url('../assets/eclipse.webp') 60% 50%/cover}
+.live #scene{background:none}
+
+header{position:fixed;z-index:5;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;padding:18px clamp(20px,4vw,56px)}
+header a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:600}
+header nav{display:flex;gap:clamp(20px,3vw,40px)}
+header nav a{text-shadow:0 0 14px #030207,0 0 5px #030207}
+header nav a:hover{color:var(--violet)}
+.dots{position:fixed;z-index:5;right:clamp(4px,2.6vw,38px);top:50%;transform:translateY(-50%);display:grid}
+.dots a{width:32px;height:36px;display:grid;place-items:center}
+.dots a::before{content:"";width:3px;height:12px;border-radius:2px;background:#ffffff59;transition:height .5s,background .5s}
+.dots a[aria-current]::before{height:30px;background:var(--ink)}
+
+section{min-height:175svh;position:relative}
+.words{position:sticky;top:0;min-height:100svh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:22px;width:min(calc(44vw + 40px),800px);padding:96px 0 70px clamp(20px,6vw,104px)}
+.live .words{opacity:var(--seen,0);transform:translateY(calc(var(--off,0)*70px));filter:blur(calc((1 - var(--seen,0))*9px))}
+.live .words[inert]{visibility:hidden}
+h1,h2{margin:0;font-stretch:125%;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(66px,17.5vw,290px);line-height:.8;letter-spacing:-.045em;margin-left:-.05em}
+h2{font-size:clamp(38px,5.6vw,88px);line-height:.98;letter-spacing:-.035em}
+p{color:var(--soft);font-size:clamp(17px,1.35vw,20px);max-width:33em;text-shadow:0 0 18px #030207,0 0 6px #030207}
+.lead{color:var(--ink);font-size:clamp(25px,3vw,44px);font-weight:500;line-height:1.1;letter-spacing:-.02em}
+.figure{max-width:27em;font-size:16px}
+.figure strong{display:block;color:var(--ink);font-size:clamp(28px,3vw,44px);font-weight:700;font-stretch:115%;letter-spacing:-.03em;line-height:1.15}
+.go{display:inline-flex;align-items:center;min-height:54px;padding:0 30px;border-radius:99px;background:var(--ink);color:#100b1c;font-weight:700;text-decoration:none;transition:background .25s,box-shadow .25s}
+.go:hover{background:#fff;box-shadow:0 0 50px #a783ff}
+.go.plain{background:#0b0716a6;color:var(--ink);box-shadow:inset 0 0 0 1.5px #ffffff75}
+.go.plain:hover{box-shadow:inset 0 0 0 1.5px #fff,0 0 50px #7d5be0}
+.links{display:flex;flex-wrap:wrap;gap:14px;text-shadow:none}
+.fine{font-size:15px;max-width:36em}
+
+.hero .words{width:100%;max-width:none;justify-content:flex-end;padding-bottom:104px;gap:16px}
+.hero .lead{margin-top:14px}
+.hint{position:absolute;left:clamp(20px,6vw,104px);top:calc(100svh - 62px);font-size:15px}
+.last{min-height:130svh}
+
+@media(max-width:760px){
+  .words{width:100%;padding-right:48px;justify-content:flex-end;padding-bottom:36px;gap:14px}
+  .hero .words{padding-right:20px;padding-bottom:100px}
+  p{font-size:16px;line-height:1.5}
+  .figure,.fine{font-size:14px}
+  .links{flex-wrap:nowrap;gap:10px;margin-right:-32px}
+  .links .go{padding:0 22px;white-space:nowrap}
+}
+@media(max-height:560px){.words{padding-top:70px;padding-bottom:30px;gap:12px}h2{font-size:34px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.live .words{transform:none;filter:none}}
