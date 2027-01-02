@@ -1,6 +1,6 @@
 // A real browser proves with two helper processes over WebTransport, behind a
 // link as slow as a home connection. First it checks a wrong fingerprint,
-// liars and a helper that dies; then it times proofs.
+// liars, a slow device and a helper that dies; then it times proofs.
 //
 //     node scripts/test_veil_browser.mjs <folder with umbra-helper> <test_points> \
 //         <browser_prover.wasm> <upload Mbit/s> <round trip ms> <pairs of proofs> [spend]
@@ -109,6 +109,9 @@ try {
       assert.deepEqual([accepted, caught], [false, [lie]]);
     }
     console.error('a wrong certificate is refused, and both liars are caught');
+    const r = await ask('prove', {to: direct, pause: 35_000});
+    assert.deepEqual([r.accepted, r.fallbacks], [true, 0], 'helpers wait for a slow device');
+    console.error('helpers waited 35 s for a slow device');
   }
 
   const slow = [];

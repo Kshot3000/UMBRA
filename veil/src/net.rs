@@ -30,12 +30,10 @@ pub use crate::wire::srs_id;
 use crate::{
     engine::{Answer, Engine, Helper},
     share::{Basis, Share},
-    wire::{self, bad},
+    wire::{self, bad, TIMEOUT},
     G1,
 };
 
-/// No answer for this long means the helper is gone.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
 /// Connections served at once; more are closed on arrival.
 pub(crate) const MAX_CONNECTIONS: usize = 64;
 
@@ -124,6 +122,12 @@ fn answer(
     tcp.set_write_timeout(Some(TIMEOUT))?;
     let tls = ServerConnection::new(config).map_err(io::Error::other)?;
     wire::serve(StreamOwned::new(tls, tcp), srs, max_n, engine)
+}
+
+impl wire::Line for StreamOwned<ServerConnection, TcpStream> {
+    fn wait_at_most(&mut self, limit: Duration) -> io::Result<()> {
+        self.sock.set_read_timeout(Some(limit))
+    }
 }
 
 type Stream = StreamOwned<ClientConnection, TcpStream>;

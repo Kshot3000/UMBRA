@@ -12,6 +12,7 @@ use std::{
     io::{self, Read, Write},
     net::UdpSocket,
     sync::Arc,
+    time::Duration,
 };
 
 use tokio::{
@@ -25,8 +26,8 @@ use wtransport::{
 
 use crate::{
     engine::Engine,
-    net::{Identity, MAX_CONNECTIONS, TIMEOUT},
-    wire::{self, bad},
+    net::{Identity, MAX_CONNECTIONS},
+    wire::{self, bad, TIMEOUT},
 };
 
 /// Answers browsers over the public points `srs` for as long as the process
@@ -45,6 +46,9 @@ pub fn serve(
         .with_custom_tls(tls)
         .max_idle_timeout(Some(TIMEOUT))
         .map_err(io::Error::other)?
+        // A browser that is busy with its own share of the proof still
+        // answers these, so only one that is gone runs into the limit above.
+        .keep_alive_interval(Some(TIMEOUT / 4))
         .build();
     let runtime = Builder::new_multi_thread().enable_all().build()?;
     runtime.block_on(async {
@@ -83,6 +87,7 @@ async fn answer(
         send,
         recv,
         runtime,
+        limit: TIMEOUT,
     };
     let served =
         tokio::task::spawn_blocking(move || wire::serve(stream, srs, max_n, &*engine)).await;
@@ -95,26 +100,35 @@ struct Blocking {
     send: SendStream,
     recv: RecvStream,
     runtime: Handle,
+    limit: Duration,
+}
+
+impl wire::Line for Blocking {
+    fn wait_at_most(&mut self, limit: Duration) -> io::Result<()> {
+        self.limit = limit;
+        Ok(())
+    }
 }
 
 fn wait<T, E: std::error::Error + Send + Sync + 'static>(
     runtime: &Handle,
+    limit: Duration,
     what: impl Future<Output = Result<T, E>>,
 ) -> io::Result<T> {
     runtime
-        .block_on(async { timeout(TIMEOUT, what).await })?
+        .block_on(async { timeout(limit, what).await })?
         .map_err(io::Error::other)
 }
 
 impl Read for Blocking {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        Ok(wait(&self.runtime, self.recv.read(buf))?.unwrap_or(0))
+        Ok(wait(&self.runtime, self.limit, self.recv.read(buf))?.unwrap_or(0))
     }
 }
 
 impl Write for Blocking {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match wait(&self.runtime, self.send.write(buf))? {
+        match wait(&self.runtime, TIMEOUT, self.send.write(buf))? {
             0 if !buf.is_empty() => Err(bad("stream")),
             n => Ok(n),
         }

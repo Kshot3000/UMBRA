@@ -69,6 +69,9 @@ page name a certificate by fingerprint, so a helper at home needs no domain
 name. The prover waits for answers with JavaScript Promise Integration. Both
 are recent: we have tested Chrome and Chromium on Linux only.
 
+A helper waits up to 5 minutes for the next request, because a slow device computes
+its own share in between. Bytes that are on their way must arrive within 20 seconds.
+
 ## Why a helper learns nothing
 
 *First helper.* It gets seeds drawn independently of the secret.

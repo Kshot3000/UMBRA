@@ -58,8 +58,9 @@ const steps = {
     return {};
   },
 
-  /** `lie` names a helper (0 or 1) whose third answer is replaced, for tests. */
-  async prove({to, lie}) {
+  /** For tests: `lie` names a helper (0 or 1) whose third answer is replaced,
+   *  and `pause` is how many ms this thread is busy before the third request. */
+  async prove({to, lie, pause}) {
     if (to) await helpers.connect(to, points);
     if (lie !== undefined) {
       const link = helpers.links[lie];
@@ -72,6 +73,16 @@ const steps = {
         if (count === 3) return last;
         last = reply;
         return reply;
+      };
+    }
+    if (pause) {
+      const link = helpers.links[0];
+      const send = link.send.bind(link);
+      let count = 0;
+      link.send = (request) => {
+        count += 1;
+        if (count === 3) for (const end = performance.now() + pause; performance.now() < end;);
+        send(request);
       };
     }
     await WebAssembly.promising(prover.prove)(to ? 1 : 0);

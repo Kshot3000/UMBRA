@@ -6,6 +6,7 @@ use std::{
     io,
     net::{SocketAddr, TcpListener},
     sync::Arc,
+    time::Duration,
 };
 
 use common::Setup;
@@ -65,4 +66,17 @@ fn two_helpers_over_the_network() {
         again.commit(Basis::Monomial, 4, &Share::Masked(v)).unwrap(),
         local
     );
+}
+
+/// A slow device can compute for longer than a helper waits for bytes that
+/// are on their way. That must not cost it the helper.
+#[test]
+fn a_prover_may_think_between_requests() {
+    let s = Setup::new(13, 1);
+    let (addr, print) = start(&s);
+    let helper = Remote::connect(addr, print, srs_id(&s.srs)).unwrap();
+    let ask = || helper.commit(Basis::Monomial, 4, &Share::Seed([1; 32]));
+    let first = ask().unwrap();
+    std::thread::sleep(Duration::from_secs(22));
+    assert_eq!(ask().unwrap(), first);
 }
